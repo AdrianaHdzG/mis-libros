@@ -2,6 +2,7 @@
  * datos.js: guarda y lee los datos en el teléfono con IndexedDB.
  * Hay tres "almacenes": libreros, libros y ajustes (la clave de IA, desde la ronda 2).
  * Todas las funciones devuelven promesas, por eso en app.js se usan con "await".
+ * reemplazarTodo() se usa al importar un respaldo con "Reemplazar todo".
  */
 
 const BD_NOMBRE = 'mis-libros';
@@ -77,4 +78,21 @@ function borrar(almacen, id) {
 
 function borrarVarios(almacen, ids) {
   return operacion(almacen, 'readwrite', a => { ids.forEach(id => a.delete(id)); });
+}
+
+// Borra todos los libreros y libros y guarda los nuevos, todo junto: si algo falla, no cambia nada.
+async function reemplazarTodo(libreros, libros) {
+  const bd = await abrirBD();
+  return new Promise((resolver, rechazar) => {
+    const transaccion = bd.transaction(['libreros', 'libros'], 'readwrite');
+    const almacenLibreros = transaccion.objectStore('libreros');
+    const almacenLibros = transaccion.objectStore('libros');
+    almacenLibreros.clear();
+    almacenLibros.clear();
+    libreros.forEach(l => almacenLibreros.put(l));
+    libros.forEach(l => almacenLibros.put(l));
+    transaccion.oncomplete = () => resolver();
+    transaccion.onerror = () => rechazar(transaccion.error);
+    transaccion.onabort = () => rechazar(transaccion.error);
+  });
 }

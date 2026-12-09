@@ -358,3 +358,10 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--color-acento); 
 .resumen-ia { border-style: dashed; }
 .etiqueta-ia { color: var(--color-aviso); font-size: var(--texto-chico); font-weight: 600; }
 .aviso-corto { color: var(--color-aviso); font-weight: 600; }
+
+/* ---------- Guardar notas ---------- */
+
+.notas-pie { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.notas-pie .estado-guardado { flex: 1; margin: 0; font-size: var(--texto-base); font-weight: 600; }
+.estado-guardado.sin-guardar { color: var(--color-texto-suave); font-weight: 400; }
+.boton-chico { width: auto; min-width: 120px; min-height: 48px; }
