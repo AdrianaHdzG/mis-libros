@@ -1,0 +1,8 @@
+# .gitignore: archivos que nunca deben subirse al repositorio.
+
+# Archivos que crea el sistema operativo
+.DS_Store
+Thumbs.db
+
+# Respaldos exportados desde la app y archivos para importar libros (son datos personales)
+*.json

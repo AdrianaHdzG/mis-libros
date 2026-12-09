@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!--
+  index.html: marco de la app Mis Libros.
+  Tiene las etiquetas para instalarla en iPhone, el área donde app.js dibuja cada pantalla
+  y la barra de pestañas de abajo. Los textos visibles los pone app.js desde textos.js.
+  (El nombre "Mis Libros" en <title> y en apple-mobile-web-app-title va escrito aquí porque
+  el iPhone lo lee antes de que corra el JavaScript.)
+-->
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf7f2">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Mis Libros">
+  <meta name="format-detection" content="telephone=no">
+  <title>Mis Libros</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="iconos/icono-180.png">
+  <link rel="icon" type="image/png" href="iconos/icono-192.png">
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <main id="pantalla" class="pantalla"></main>
+
+  <nav class="pestanas">
+    <a href="#/buscar" data-pestana="buscar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+      <span data-texto="pestanaBuscar"></span>
+    </a>
+    <a href="#/libreros" data-pestana="libreros">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="4" height="15" rx="1"/><rect x="9.5" y="3" width="4.5" height="17" rx="1"/><path d="m16 6.5 3.4-.9 2.9 13.6-3.4.8z"/><path d="M2 20.5h20"/></svg>
+      <span data-texto="pestanaLibreros"></span>
+    </a>
+    <a href="#/escanear" data-pestana="escanear">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="13" rx="2"/><path d="m8 7 1.8-3h4.4L16 7"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+      <span data-texto="pestanaEscanear"></span>
+    </a>
+    <a href="#/ajustes" data-pestana="ajustes">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18M3 17h18"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+      <span data-texto="pestanaAjustes"></span>
+    </a>
+  </nav>
+
+  <script src="textos.js"></script>
+  <script src="datos.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,654 @@
+/*
+ * app.js: lógica principal de Mis Libros.
+ * Cada pantalla tiene su dirección después de "#" (por ejemplo #/libro/abc).
+ * Cuando la dirección cambia, mostrar() dibuja la pantalla que toca.
+ * Los datos se leen y guardan con las funciones de datos.js.
+ * Todos los textos visibles vienen de textos.js (aquí no se escribe texto para el usuario).
+ */
+
+const T = TEXTOS.es;
+const pantalla = document.getElementById('pantalla');
+
+let ultimaBusqueda = '';      // se conserva al volver a Buscar
+let huboNavegacion = false;   // true después del primer cambio de pantalla dentro de la app
+let guardadoPendiente = null; // función que guarda notas que aún no se han guardado
+
+// ---------------------------------------------------------------- Utilidades
+
+// Devuelve un texto de textos.js, cambiando {n}, {nombre}, etc. por sus valores.
+function t(clave, valores = {}) {
+  let texto = T[clave];
+  if (texto === undefined) {
+    console.warn('Falta el texto:', clave);
+    return clave;
+  }
+  for (const nombre in valores) texto = texto.split('{' + nombre + '}').join(valores[nombre]);
+  return texto;
+}
+
+// Evita que lo que escribe el usuario se interprete como HTML.
+function esc(valor) {
+  const cambios = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(valor ?? '').replace(/[&<>"']/g, c => cambios[c]);
+}
+
+// Deja un texto listo para comparar: sin acentos, en minúsculas, sin signos y con espacios simples.
+// Así "pedro  PARAMO" y "Pedro Páramo" quedan iguales.
+function normalizar(texto) {
+  return String(texto ?? '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+// Quita espacios de más que el usuario haya escrito.
+function limpiar(texto) {
+  return texto.trim().replace(/\s+/g, ' ');
+}
+
+function cuantosLibros(n) {
+  return n === 1 ? t('unLibro') : t('variosLibros', { n });
+}
+
+function nuevoId() {
+  return crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
+// Ordena alfabéticamente sin importar acentos ni mayúsculas ("Ágata" junto a "agua").
+function ordenarPor(lista, campo) {
+  return lista.sort((a, b) => a[campo].localeCompare(b[campo], 'es', { sensitivity: 'base', numeric: true }));
+}
+
+// ---------------------------------------------------------------- Navegación
+
+function ir(direccion) {
+  location.hash = direccion;
+}
+
+// Cambia de pantalla sin dejar la actual en el historial (por ejemplo, después de guardar un formulario).
+function irSinVolver(direccion) {
+  location.replace('#' + direccion);
+}
+
+// Regresa a la pantalla anterior. Si la app se abrió directo aquí, va a "porDefecto".
+function volver(porDefecto) {
+  if (huboNavegacion) history.back();
+  else irSinVolver(porDefecto);
+}
+
+function botonVolver(porDefecto) {
+  return `<button type="button" class="boton-volver" data-volver="${porDefecto}">‹ ${t('volver')}</button>`;
+}
+
+function pantallaNoExiste(clave, porDefecto) {
+  pantalla.innerHTML = `
+    <div class="vacio">
+      <p class="vacio-titulo">${t(clave)}</p>
+      <button type="button" class="boton" data-volver="${porDefecto}">${t('volver')}</button>
+    </div>`;
+}
+
+// Dibuja la pantalla que corresponde a la dirección actual.
+async function mostrar() {
+  if (guardadoPendiente) await guardadoPendiente();
+
+  const [ruta, consulta] = location.hash.replace(/^#/, '').split('?');
+  const [seccion, id, accion] = ruta.split('/').filter(Boolean);
+  const params = new URLSearchParams(consulta || '');
+
+  // Resalta la pestaña de abajo. Las pantallas de libro dejan la pestaña que ya estaba.
+  let pestana = null;
+  if (!seccion || seccion === 'buscar') pestana = 'buscar';
+  else if (seccion === 'libreros' || seccion === 'librero') pestana = 'libreros';
+  else if (seccion === 'escanear' || seccion === 'ajustes') pestana = seccion;
+  if (pestana) {
+    document.querySelectorAll('[data-pestana]').forEach(enlace => {
+      if (enlace.dataset.pestana === pestana) enlace.setAttribute('aria-current', 'page');
+      else enlace.removeAttribute('aria-current');
+    });
+  }
+
+  window.scrollTo(0, 0);
+  try {
+    if (seccion === 'libreros') await pantallaLibreros();
+    else if (seccion === 'librero' && id === 'nuevo') await pantallaFormLibrero(null, params);
+    else if (seccion === 'librero' && accion === 'renombrar') await pantallaFormLibrero(id, params);
+    else if (seccion === 'librero' && accion === 'eliminar') await pantallaEliminarLibrero(id);
+    else if (seccion === 'librero' && id) await pantallaLibrero(id);
+    else if (seccion === 'libro' && id === 'nuevo') await pantallaFormLibro(null, params);
+    else if (seccion === 'libro' && accion === 'editar') await pantallaFormLibro(id, params);
+    else if (seccion === 'libro' && id) await pantallaLibro(id);
+    else if (seccion === 'escanear') pantallaEscanear();
+    else if (seccion === 'ajustes') await pantallaAjustes();
+    else await pantallaBuscar();
+  } catch (error) {
+    console.error(error);
+    pantalla.innerHTML = `
+      <div class="vacio">
+        <p class="vacio-titulo">${t('errorTitulo')}</p>
+        <p>${t('errorTexto')}</p>
+      </div>`;
+  }
+}
+
+// Una fila de libro, igual en Buscar y en los libreros.
+function filaLibro(libro, nombreLibrero, mostrarLibrero = true) {
+  return `
+    <li><a class="fila" href="#/libro/${libro.id}">
+      <span class="fila-titulo">${esc(libro.titulo)}</span>
+      ${libro.autor ? `<span class="fila-autor">${esc(libro.autor)}</span>` : ''}
+      <span class="fila-pie">
+        ${mostrarLibrero ? `<span>${nombreLibrero ? t('enLibrero', { nombre: esc(nombreLibrero) }) : t('sinLibrero')}</span>` : ''}
+        <span class="insignia insignia-${libro.lectura}">${t('lecturaCorta_' + libro.lectura)}</span>
+        ${libro.porRevisar ? `<span class="insignia insignia-revisar">${t('revisar')}</span>` : ''}
+      </span>
+    </a></li>`;
+}
+
+// ---------------------------------------------------------------- Buscar (inicio)
+
+async function pantallaBuscar() {
+  const [libros, libreros] = await Promise.all([leerTodos('libros'), leerTodos('libreros')]);
+  const nombreLibrero = {};
+  libreros.forEach(l => { nombreLibrero[l.id] = l.nombre; });
+  libros.forEach(l => { l.textoBuscable = normalizar(l.titulo + ' ' + l.autor); });
+  ordenarPor(libros, 'titulo');
+
+  pantalla.innerHTML = `
+    <h1>${t('buscarTitulo')}</h1>
+    <input id="caja-busqueda" class="caja-busqueda" type="search" placeholder="${t('buscarAyudaCaja')}"
+      aria-label="${t('buscarTitulo')}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+    <div id="resultados" aria-live="polite"></div>`;
+
+  const caja = document.getElementById('caja-busqueda');
+  const resultados = document.getElementById('resultados');
+
+  function dibujarResultados() {
+    ultimaBusqueda = caja.value;
+    const palabras = normalizar(caja.value).split(' ').filter(Boolean);
+
+    if (libros.length === 0) {
+      resultados.innerHTML = `
+        <div class="vacio">
+          <p class="vacio-titulo">${t('bibliotecaVaciaTitulo')}</p>
+          <p>${t('bibliotecaVaciaTexto')}</p>
+          <a class="boton boton-principal" href="${libreros.length ? '#/libro/nuevo' : '#/librero/nuevo'}">
+            ${libreros.length ? t('agregarLibroAMano') : t('nuevoLibrero')}</a>
+        </div>`;
+      return;
+    }
+    if (palabras.length === 0) {
+      resultados.innerHTML = `<p class="ayuda">${t('buscarAyuda', { libros: cuantosLibros(libros.length) })}</p>`;
+      return;
+    }
+
+    // Cada palabra escrita debe aparecer en el título o el autor, en cualquier orden.
+    const encontrados = libros.filter(l => palabras.every(p => l.textoBuscable.includes(p)));
+    if (encontrados.length === 0) {
+      resultados.innerHTML = `
+        <div class="vacio">
+          <p class="vacio-titulo">${t('noLoTienes')}</p>
+          <p>${t('noLoTienesTexto', { busqueda: esc(limpiar(caja.value)) })}</p>
+          <a class="boton boton-principal" href="#/libro/nuevo?titulo=${encodeURIComponent(limpiar(caja.value))}">${t('agregarAMano')}</a>
+        </div>`;
+      return;
+    }
+    resultados.innerHTML = `
+      <p class="cuenta">${encontrados.length === 1 ? t('unResultado') : t('variosResultados', { n: encontrados.length })}</p>
+      <ul class="lista">${encontrados.map(l => filaLibro(l, nombreLibrero[l.libreroId])).join('')}</ul>`;
+  }
+
+  caja.value = ultimaBusqueda;
+  caja.addEventListener('input', dibujarResultados);
+  // Al tocar "Buscar" en el teclado, se esconde el teclado para ver los resultados.
+  caja.addEventListener('keydown', e => { if (e.key === 'Enter') caja.blur(); });
+  dibujarResultados();
+  caja.focus();
+}
+
+// ---------------------------------------------------------------- Libreros
+
+async function pantallaLibreros() {
+  const [libros, libreros] = await Promise.all([leerTodos('libros'), leerTodos('libreros')]);
+  const cuenta = {};
+  libros.forEach(l => { cuenta[l.libreroId] = (cuenta[l.libreroId] || 0) + 1; });
+  ordenarPor(libreros, 'nombre');
+
+  pantalla.innerHTML = `
+    <h1>${t('librerosTitulo')}</h1>
+    ${libreros.length === 0 ? `<p class="ayuda">${t('librerosVacio')}</p>` : `
+      <ul class="lista">
+        <li><a class="fila fila-librero" href="#/librero/todos">
+          <span class="fila-titulo">${t('todos')}</span>
+          <span class="fila-cuenta">${cuantosLibros(libros.length)}</span>
+        </a></li>
+        ${libreros.map(l => `
+          <li><a class="fila fila-librero" href="#/librero/${l.id}">
+            <span class="fila-titulo">${esc(l.nombre)}</span>
+            <span class="fila-cuenta">${cuantosLibros(cuenta[l.id] || 0)}</span>
+          </a></li>`).join('')}
+      </ul>`}
+    <div class="botones">
+      <a class="boton boton-principal" href="#/librero/nuevo">${t('nuevoLibrero')}</a>
+      <a class="boton" href="#/libro/nuevo">${t('agregarLibroAMano')}</a>
+    </div>`;
+}
+
+// Un librero con sus libros. id "todos" muestra todos los libros.
+async function pantallaLibrero(id) {
+  const esTodos = id === 'todos';
+  const [libros, libreros] = await Promise.all([leerTodos('libros'), leerTodos('libreros')]);
+  const librero = libreros.find(l => l.id === id);
+  if (!esTodos && !librero) return pantallaNoExiste('libreroNoExiste', '/libreros');
+
+  const nombreLibrero = {};
+  libreros.forEach(l => { nombreLibrero[l.id] = l.nombre; });
+  const suyos = ordenarPor(esTodos ? libros : libros.filter(l => l.libreroId === id), 'titulo');
+
+  pantalla.innerHTML = `
+    ${botonVolver('/libreros')}
+    <h1>${esTodos ? t('todos') : esc(librero.nombre)}</h1>
+    <p class="cuenta">${cuantosLibros(suyos.length)}</p>
+    ${suyos.length
+      ? `<ul class="lista">${suyos.map(l => filaLibro(l, nombreLibrero[l.libreroId], esTodos)).join('')}</ul>`
+      : `<p class="ayuda">${esTodos ? t('bibliotecaVaciaTexto') : t('libreroVacio')}</p>`}
+    <div class="botones">
+      <a class="boton boton-principal" href="#/libro/nuevo${esTodos ? '' : '?librero=' + id}">${t('agregarLibroAMano')}</a>
+      ${esTodos ? '' : `
+        <a class="boton" href="#/librero/${id}/renombrar">${t('cambiarNombre')}</a>
+        <button type="button" class="boton boton-peligro" id="eliminar-librero">${t('eliminarLibrero')}</button>`}
+    </div>`;
+
+  if (esTodos) return;
+  document.getElementById('eliminar-librero').addEventListener('click', async () => {
+    // Si tiene libros, hay que decidir qué hacer con ellos en otra pantalla.
+    if (suyos.length > 0) return ir('/librero/' + id + '/eliminar');
+    if (!confirm(t('confirmarEliminarLibreroVacio', { nombre: librero.nombre }))) return;
+    await borrar('libreros', id);
+    if (localStorage.getItem('ultimoLibrero') === id) localStorage.removeItem('ultimoLibrero');
+    irSinVolver('/libreros');
+  });
+}
+
+// Formulario para crear un librero (id null) o cambiarle el nombre.
+// Con ?despues=libro, al guardar regresa al formulario de libro con el librero nuevo elegido.
+async function pantallaFormLibrero(id, params) {
+  const libreros = await leerTodos('libreros');
+  const librero = id ? libreros.find(l => l.id === id) : null;
+  if (id && !librero) return pantallaNoExiste('libreroNoExiste', '/libreros');
+  const anterior = id ? '/librero/' + id : '/libreros';
+
+  pantalla.innerHTML = `
+    ${botonVolver(anterior)}
+    <h1>${id ? t('cambiarNombre') : t('nuevoLibrero')}</h1>
+    <form id="formulario" novalidate>
+      <label for="nombre">${t('nombreLibrero')}</label>
+      <input id="nombre" type="text" value="${esc(librero ? librero.nombre : '')}"
+        placeholder="${t('nombreLibreroEjemplo')}" autocomplete="off" enterkeyhint="done">
+      <p id="error" class="error" role="alert"></p>
+      <div class="botones">
+        <button type="submit" class="boton boton-principal">${t('guardar')}</button>
+        <button type="button" class="boton" data-volver="${anterior}">${t('cancelar')}</button>
+      </div>
+    </form>`;
+
+  const campo = document.getElementById('nombre');
+  campo.focus();
+
+  document.getElementById('formulario').addEventListener('submit', async evento => {
+    evento.preventDefault();
+    const nombre = limpiar(campo.value);
+    const error = document.getElementById('error');
+    if (!nombre) return (error.textContent = t('errorNombreVacio'));
+    if (libreros.some(l => l.id !== id && normalizar(l.nombre) === normalizar(nombre))) {
+      return (error.textContent = t('errorNombreRepetido'));
+    }
+
+    if (librero) {
+      await guardar('libreros', { ...librero, nombre });
+      return volver(anterior);
+    }
+    const nuevo = { id: nuevoId(), nombre, fechaCreacion: new Date().toISOString() };
+    await guardar('libreros', nuevo);
+    if (params.get('despues') === 'libro') {
+      params.delete('despues');
+      params.set('librero', nuevo.id);
+      irSinVolver('/libro/nuevo?' + params.toString());
+    } else {
+      irSinVolver('/librero/' + nuevo.id);
+    }
+  });
+}
+
+// Eliminar un librero que tiene libros: moverlos a otro librero o eliminarlos también.
+async function pantallaEliminarLibrero(id) {
+  const [libros, libreros] = await Promise.all([leerTodos('libros'), leerTodos('libreros')]);
+  const librero = libreros.find(l => l.id === id);
+  if (!librero) return pantallaNoExiste('libreroNoExiste', '/libreros');
+  const suyos = libros.filter(l => l.libreroId === id);
+  if (suyos.length === 0) return irSinVolver('/librero/' + id);
+  const otros = ordenarPor(libreros.filter(l => l.id !== id), 'nombre');
+
+  pantalla.innerHTML = `
+    ${botonVolver('/librero/' + id)}
+    <h1>${t('eliminarLibreroTitulo', { nombre: esc(librero.nombre) })}</h1>
+    <p>${t('eliminarLibreroPregunta', { libros: cuantosLibros(suyos.length) })}</p>
+    <section class="tarjeta">
+      <h2>${t('moverLibrosTitulo')}</h2>
+      ${otros.length ? `
+        <label for="destino">${t('moverA')}</label>
+        <select id="destino">${otros.map(l => `<option value="${l.id}">${esc(l.nombre)}</option>`).join('')}</select>
+        <button type="button" class="boton boton-principal" id="mover">${t('moverYEliminar')}</button>`
+      : `<p class="ayuda">${t('sinOtroLibrero')}</p>`}
+    </section>
+    <section class="tarjeta">
+      <h2>${t('eliminarTodoTitulo')}</h2>
+      <button type="button" class="boton boton-peligro" id="eliminar-todo">
+        ${t('eliminarLibreroYLibros', { libros: cuantosLibros(suyos.length) })}</button>
+    </section>
+    <div class="botones">
+      <button type="button" class="boton" data-volver="/librero/${id}">${t('cancelar')}</button>
+    </div>`;
+
+  function olvidarUltimoLibrero() {
+    if (localStorage.getItem('ultimoLibrero') === id) localStorage.removeItem('ultimoLibrero');
+  }
+
+  if (otros.length) {
+    document.getElementById('mover').addEventListener('click', async () => {
+      const destino = document.getElementById('destino').value;
+      const ahora = new Date().toISOString();
+      await guardarVarios('libros', suyos.map(l => ({ ...l, libreroId: destino, fechaModificacion: ahora })));
+      await borrar('libreros', id);
+      olvidarUltimoLibrero();
+      irSinVolver('/librero/' + destino);
+    });
+  }
+
+  document.getElementById('eliminar-todo').addEventListener('click', async () => {
+    const pregunta = t('confirmarEliminarLibreroYLibros', { nombre: librero.nombre, libros: cuantosLibros(suyos.length) });
+    if (!confirm(pregunta)) return;
+    await borrarVarios('libros', suyos.map(l => l.id));
+    await borrar('libreros', id);
+    olvidarUltimoLibrero();
+    irSinVolver('/libreros');
+  });
+}
+
+// ---------------------------------------------------------------- Libro
+
+async function pantallaLibro(id) {
+  const libro = await leerUno('libros', id);
+  if (!libro) return pantallaNoExiste('libroNoExiste', '/buscar');
+  const librero = await leerUno('libreros', libro.libreroId);
+
+  pantalla.innerHTML = `
+    ${botonVolver('/buscar')}
+    <h1 class="libro-titulo">${esc(libro.titulo)}</h1>
+    <p class="libro-autor">${libro.autor ? esc(libro.autor) : `<span class="suave">${t('autorDesconocido')}</span>`}</p>
+    <p class="libro-lugar">${t('estaEn')}
+      ${librero ? `<a href="#/librero/${librero.id}">${t('enLibrero', { nombre: esc(librero.nombre) })}</a>` : t('sinLibrero')}</p>
+
+    ${libro.porRevisar ? `
+      <div class="aviso" id="aviso-revisar">
+        <p><strong>${t('revisarTituloAutor')}</strong></p>
+        <p>${t('revisarExplicacion')}</p>
+        <div class="botones-fila">
+          <button type="button" class="boton" id="confirmar-revisar">${t('estaBien')}</button>
+          <a class="boton" href="#/libro/${id}/editar">${t('editar')}</a>
+        </div>
+      </div>` : ''}
+
+    <h2 id="titulo-lectura">${t('lecturaTitulo')}</h2>
+    <div class="opciones-lectura" role="group" aria-labelledby="titulo-lectura">
+      ${['no_leido', 'leido_recuerdo', 'leido_no_recuerdo'].map(valor => `
+        <button type="button" class="opcion-lectura" data-lectura="${valor}" aria-pressed="${libro.lectura === valor}">
+          ${t('lectura_' + valor)}</button>`).join('')}
+    </div>
+
+    <h2 id="titulo-notas">${t('misNotas')}</h2>
+    <textarea id="notas" rows="6" aria-labelledby="titulo-notas" placeholder="${t('notasAyuda')}">${esc(libro.notas)}</textarea>
+    <p class="estado-guardado" id="estado-notas" aria-live="polite"></p>
+
+    <div class="botones">
+      <a class="boton" href="#/libro/${id}/editar">${t('editar')}</a>
+      <button type="button" class="boton boton-peligro" id="eliminar-libro">${t('eliminar')}</button>
+    </div>`;
+
+  // Lee el libro otra vez antes de guardar, para no pisar otros cambios.
+  async function actualizar(cambios) {
+    const actual = await leerUno('libros', id);
+    if (actual) await guardar('libros', { ...actual, ...cambios, fechaModificacion: new Date().toISOString() });
+  }
+
+  // Estado de lectura: se guarda en cuanto se toca.
+  document.querySelectorAll('[data-lectura]').forEach(boton => {
+    boton.addEventListener('click', async () => {
+      document.querySelectorAll('[data-lectura]').forEach(b => b.setAttribute('aria-pressed', String(b === boton)));
+      await actualizar({ lectura: boton.dataset.lectura });
+    });
+  });
+
+  if (libro.porRevisar) {
+    document.getElementById('confirmar-revisar').addEventListener('click', async () => {
+      await actualizar({ porRevisar: false });
+      document.getElementById('aviso-revisar').remove();
+    });
+  }
+
+  // Notas: se guardan solas un momento después de dejar de escribir, y al salir de la caja o de la pantalla.
+  const notas = document.getElementById('notas');
+  const estado = document.getElementById('estado-notas');
+  let temporizador = null;
+  async function guardarNotas() {
+    clearTimeout(temporizador);
+    guardadoPendiente = null;
+    await actualizar({ notas: notas.value });
+    estado.textContent = t('guardado');
+  }
+  notas.addEventListener('input', () => {
+    estado.textContent = '';
+    guardadoPendiente = guardarNotas;
+    clearTimeout(temporizador);
+    temporizador = setTimeout(guardarNotas, 800);
+  });
+  notas.addEventListener('blur', () => { if (guardadoPendiente) guardarNotas(); });
+
+  document.getElementById('eliminar-libro').addEventListener('click', async () => {
+    if (!confirm(t('confirmarEliminarLibro', { titulo: libro.titulo }))) return;
+    guardadoPendiente = null;
+    clearTimeout(temporizador);
+    await borrar('libros', id);
+    volver('/buscar');
+  });
+}
+
+// Formulario para agregar un libro a mano (id null) o editarlo.
+// Puede llegar con ?titulo=, ?autor= y ?librero= para dejar campos ya llenos.
+async function pantallaFormLibro(id, params) {
+  const [libros, libreros] = await Promise.all([leerTodos('libros'), leerTodos('libreros')]);
+  const libro = id ? libros.find(l => l.id === id) : null;
+  if (id && !libro) return pantallaNoExiste('libroNoExiste', '/buscar');
+  ordenarPor(libreros, 'nombre');
+  const anterior = id ? '/libro/' + id : '/buscar';
+
+  // Para crear un librero desde aquí sin perder lo escrito.
+  function irANuevoLibrero(titulo, autor) {
+    irSinVolver('/librero/nuevo?' + new URLSearchParams({ despues: 'libro', titulo, autor }).toString());
+  }
+
+  if (libreros.length === 0) {
+    pantalla.innerHTML = `
+      ${botonVolver(anterior)}
+      <h1>${t('agregarLibro')}</h1>
+      <div class="vacio">
+        <p>${t('primeroCreaLibrero')}</p>
+        <button type="button" class="boton boton-principal" id="crear-librero">${t('nuevoLibrero')}</button>
+      </div>`;
+    document.getElementById('crear-librero').addEventListener('click', () => {
+      irANuevoLibrero(params.get('titulo') || '', params.get('autor') || '');
+    });
+    return;
+  }
+
+  // Librero elegido: el del libro, el que viene en la dirección, el último usado, o el primero.
+  const preferido = libro ? libro.libreroId : (params.get('librero') || localStorage.getItem('ultimoLibrero'));
+  const elegido = libreros.some(l => l.id === preferido) ? preferido : libreros[0].id;
+  const tituloInicial = libro ? libro.titulo : (params.get('titulo') || '');
+  const autorInicial = libro ? libro.autor : (params.get('autor') || '');
+
+  pantalla.innerHTML = `
+    ${botonVolver(anterior)}
+    <h1>${id ? t('editarLibro') : t('agregarLibro')}</h1>
+    <form id="formulario" novalidate>
+      <label for="titulo">${t('titulo')}</label>
+      <input id="titulo" type="text" value="${esc(tituloInicial)}" autocomplete="off" enterkeyhint="next">
+      <label for="autor">${t('autor')}</label>
+      <input id="autor" type="text" value="${esc(autorInicial)}" autocomplete="off" enterkeyhint="next">
+      <label for="librero">${t('librero')}</label>
+      <select id="librero">
+        ${libreros.map(l => `<option value="${l.id}" ${l.id === elegido ? 'selected' : ''}>${esc(l.nombre)}</option>`).join('')}
+      </select>
+      ${id ? '' : `<button type="button" class="enlace" id="otro-librero">${t('crearOtroLibrero')}</button>`}
+      <p id="error" class="error" role="alert"></p>
+      <div class="botones">
+        <button type="submit" class="boton boton-principal">${t('guardar')}</button>
+        <button type="button" class="boton" data-volver="${anterior}">${t('cancelar')}</button>
+      </div>
+    </form>`;
+
+  const campoTitulo = document.getElementById('titulo');
+  const campoAutor = document.getElementById('autor');
+  if (!tituloInicial) campoTitulo.focus();
+
+  if (!id) {
+    document.getElementById('otro-librero').addEventListener('click', () => {
+      irANuevoLibrero(campoTitulo.value, campoAutor.value);
+    });
+  }
+
+  document.getElementById('formulario').addEventListener('submit', async evento => {
+    evento.preventDefault();
+    const titulo = limpiar(campoTitulo.value);
+    const autor = limpiar(campoAutor.value);
+    const libreroId = document.getElementById('librero').value;
+    if (!titulo) {
+      document.getElementById('error').textContent = t('errorTituloVacio');
+      return campoTitulo.focus();
+    }
+    const ahora = new Date().toISOString();
+
+    if (libro) {
+      // Al editar, se da por revisado.
+      await guardar('libros', { ...libro, titulo, autor, libreroId, porRevisar: false, fechaModificacion: ahora });
+      return volver(anterior);
+    }
+
+    // Aviso si ya existe un libro con el mismo título y autor.
+    const repetido = libros.find(l => normalizar(l.titulo) === normalizar(titulo) && normalizar(l.autor) === normalizar(autor));
+    if (repetido) {
+      const lugar = libreros.find(l => l.id === repetido.libreroId);
+      if (!confirm(t('confirmarRepetido', { nombre: lugar ? lugar.nombre : '' }))) return;
+    }
+
+    const nuevo = {
+      id: nuevoId(),
+      titulo,
+      autor,
+      libreroId,
+      lectura: 'no_leido',
+      notas: '',
+      porRevisar: false,
+      resumenBD: '',
+      resumenBDFuente: '',
+      resumenIA: '',
+      fechaAlta: ahora,
+      fechaModificacion: ahora
+    };
+    await guardar('libros', nuevo);
+    localStorage.setItem('ultimoLibrero', libreroId);
+    irSinVolver('/libro/' + nuevo.id);
+  });
+}
+
+// ---------------------------------------------------------------- Escanear y Ajustes (se completan en la ronda 2)
+
+function pantallaEscanear() {
+  pantalla.innerHTML = `
+    <h1>${t('escanearTitulo')}</h1>
+    <div class="vacio">
+      <p>${t('escanearProximamente')}</p>
+      <a class="boton boton-principal" href="#/libro/nuevo">${t('agregarAMano')}</a>
+    </div>`;
+}
+
+async function pantallaAjustes() {
+  const [libros, libreros] = await Promise.all([leerTodos('libros'), leerTodos('libreros')]);
+
+  // La versión es parte del nombre de la caché que crea sw.js ("mis-libros-0.1.0").
+  let version = '-';
+  if ('caches' in window) {
+    const nuestra = (await caches.keys()).filter(n => n.startsWith('mis-libros-')).pop();
+    if (nuestra) version = nuestra.replace('mis-libros-', '');
+  }
+
+  pantalla.innerHTML = `
+    <h1>${t('ajustesTitulo')}</h1>
+    <section class="tarjeta">
+      <h2>${t('tusDatos')}</h2>
+      <p>${t('resumenDatos', {
+        libros: cuantosLibros(libros.length),
+        libreros: libreros.length === 1 ? t('unLibrero') : t('variosLibreros', { n: libreros.length })
+      })}</p>
+      <p class="ayuda">${t('datosEnTelefono')}</p>
+    </section>
+    <section class="tarjeta">
+      <p class="ayuda">${t('ajustesProximamente')}</p>
+    </section>
+    <p class="version">${t('version', { version: esc(version) })}</p>`;
+}
+
+// ---------------------------------------------------------------- Inicio
+
+function iniciar() {
+  document.title = t('nombreApp');
+  document.querySelectorAll('[data-texto]').forEach(elemento => { elemento.textContent = t(elemento.dataset.texto); });
+
+  if (!('indexedDB' in window)) {
+    pantalla.innerHTML = `<div class="vacio"><p>${t('sinIndexedDB')}</p></div>`;
+    return;
+  }
+
+  // Pide al teléfono que no borre los datos de la app para liberar espacio.
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+  // El service worker guarda los archivos de la app para que abra sin internet.
+  if ('serviceWorker' in navigator) {
+    const habiaVersionAnterior = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.register('sw.js').then(registro => {
+      // Al volver a la app, revisa si hay una versión nueva.
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) registro.update().catch(() => {}); });
+    }).catch(error => console.warn('No se pudo registrar el service worker', error));
+    // Cuando se instala una versión nueva, recarga para usarla (guardando antes las notas).
+    navigator.serviceWorker.addEventListener('controllerchange', async () => {
+      if (!habiaVersionAnterior) return;
+      if (guardadoPendiente) await guardadoPendiente();
+      location.reload();
+    });
+  }
+
+  // Guarda notas pendientes si la app pasa a segundo plano.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && guardadoPendiente) guardadoPendiente(); });
+
+  // Botones "Atrás" y "Cancelar" de todas las pantallas.
+  document.addEventListener('click', evento => {
+    const boton = evento.target.closest('[data-volver]');
+    if (boton) volver(boton.dataset.volver);
+  });
+
+  window.addEventListener('hashchange', () => { huboNavegacion = true; mostrar(); });
+  mostrar();
+}
+
+iniciar();
