@@ -342,3 +342,19 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--color-acento); 
 .estado-clave { min-height: 1.4em; margin: 10px 0 0; font-size: var(--texto-chico); color: var(--color-texto-suave); }
 .estado-clave.correcto { color: var(--color-acento); font-weight: 600; }
 .estado-clave.error { color: var(--color-peligro); font-weight: 600; }
+
+/* ---------- De qué trata ---------- */
+
+#resumen-ia { margin-top: 12px; }
+.resumen {
+  padding: 14px 16px;
+  background: var(--color-superficie);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+}
+.resumen p { margin-bottom: 10px; }
+.resumen .fuente { margin-bottom: 0; color: var(--color-texto-suave); font-size: var(--texto-chico); }
+.resumen .enlace { font-size: var(--texto-chico); }
+.resumen-ia { border-style: dashed; }
+.etiqueta-ia { color: var(--color-aviso); font-size: var(--texto-chico); font-weight: 600; }
+.aviso-corto { color: var(--color-aviso); font-weight: 600; }

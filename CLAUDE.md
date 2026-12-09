@@ -73,8 +73,12 @@ The app starts EMPTY (no preset bookshelves). The user creates them.
   default "no_leido"
 - notas (free text, "Mis notas")
 - porRevisar (boolean): true when the AI was unsure of the reading, so the user can check it
-- resumenBD (text or empty) + resumenBDFuente (e.g. "Open Library" / "Google Books")
+- resumenBD (text or empty) + resumenBDFuente ("Google Books", "Open Library", "no_encontrado"
+  when the search found nothing, or empty when never searched)
+- resumenBDDescartados (list): first 80 characters of summaries the user rejected with
+  "No es este libro", so a new search skips them
 - resumenIA (text or empty)
+- Editing the title or author clears all summaries (they belonged to the old reading).
 - fechaAlta, fechaModificacion
 
 ### Ajustes (settings)
@@ -102,11 +106,16 @@ Buscar is the home screen.
   No leído / Leído y lo recuerdo / Leído pero no lo recuerdo. Saves immediately.
 - "Mis notas": large text box, saves automatically (shortly after typing stops, when leaving
   the box, when leaving the screen and when the app goes to the background).
-- "De qué trata" (round 3):
-  - Summary from the book database, with its source shown.
-    If not yet fetched: button "Buscar resumen". If not found: "No se encontró resumen".
-  - AI summary: button "Resumen con IA". Shown under a clear label
-    "Resumen generado por IA (puede contener errores)".
+- "De qué trata", placed right after the reading status and before "Mis notas":
+  - Summary from the book database, with its source shown and a small link
+    "No es este libro" (removes it; the next search skips it).
+    If not yet fetched: button "Buscar resumen". If not found: "No se encontró resumen"
+    (stored, so it shows offline) with a small link "Buscar de nuevo". If no source answered:
+    "No se pudo buscar ahora" and nothing is stored.
+  - AI summary: button "Resumen con IA". Before calling, a yes/no dialog asks
+    "¿Pedir un resumen a la IA? Usa un poco del crédito de tu cuenta de Anthropic."
+    Shown under a clear label "Resumen generado por IA (puede contener errores)".
+    If the AI does not know the book: "La IA no conoce este libro", nothing stored.
   - Both summaries are fetched only when the user taps the button (saves cost), then stored.
 - If porRevisar is true: a visible note "Revisar título/autor" with buttons "Está bien"
   (confirms) and "Editar". Saving the edit form also clears it.
@@ -176,14 +185,20 @@ Buscar is the home screen.
   do not invent books from blurred edges; keep titles in the language printed on the spine.
 - Parse defensively (strip code fences, handle invalid JSON with a clear error message).
 - seguro=false -> porRevisar=true.
-- AI summary: separate call with title + author, asking for a short summary in Spanish
-  (3 to 5 sentences), and to say plainly if it does not know the book rather than invent one.
+- AI summary (`resumirConIA` in `ia.js`): separate call with title + author, same model
+  (Opus 5.5), effort `low`, structured output `{conoce, resumen}`. Asks for a short summary in
+  Mexican Spanish (3 to 5 sentences, no spoilers), and conoce=false if it does not know the book
+  rather than invent one. Roughly US$0.01 to 0.02 per summary.
 - Show friendly Spanish errors for: invalid key, no credit, spend limit reached, service
   busy, refusal, unreadable answer, no internet, timeout.
 
 ## 8. Book database summary
-- Free sources, no key: Open Library search API, and Google Books API as fallback.
-- Search by title + author, take the best match, store its description and the source name.
+- Free sources, no key, code in `resumen.js`. Order: Google Books restricted to Spanish,
+  then Open Library (search, then the work's description), then Google Books in any language.
+  Found text is shown as is, even if it is in English (the AI button gives a Spanish one).
+- A result is accepted only if one title contains the other as whole words and, when the
+  book has an author, the author's surname appears among the result's authors.
+- HTML, Markdown links and Open Library's "----" notes are removed from the text.
 - Many old Spanish editions will not be found: show "No se encontró resumen", no error.
 
 ## 9. Look and feel
@@ -197,8 +212,8 @@ Buscar is the home screen.
 1. Core: app shell, manifest, service worker, IndexedDB, Libreros (create/rename/delete),
    add book by hand, Libro screen with reading status and notes, Buscar. (branch `ronda-1-base`, merged)
 2. Escanear with AI photo reading and the review list, Ajustes with the API key.
-   (branch `ronda-2-escanear`)
-3. Summaries: database summary and AI summary.
+   (branch `ronda-2-escanear`, merged)
+3. Summaries: database summary and AI summary. (branch `ronda-3-resumenes`)
 4. Respaldo (export/import), polish, testing on iPhone.
 5. Loading the main user's library (see open items).
 
@@ -214,13 +229,14 @@ After each round: give the branch name, what changed, and what to test on the ph
 - [x] Protect `main` (classic branch protection: require a pull request, no approvals,
       do not allow bypassing). Merges are done through a pull request on GitHub.
 - [x] Settings > Pages > Deploy from branch: main (folder: / root).
-- [ ] Anthropic API key (needed to test round 2): console.anthropic.com > Billing (add small
+- [x] Anthropic API key: console.anthropic.com > Billing (add small
       prepaid credit) > set a monthly spend limit > API Keys > Create Key ("mis-libros"),
       copy it (shown once), paste it in the app under Ajustes.
 
 ## 13. Technical decisions
 - Files: `index.html` (frame and tab bar), `estilos.css`, `textos.js`, `datos.js`
-  (IndexedDB), `app.js` (screens and logic), `ia.js` (Anthropic API), `sw.js` (service worker),
+  (IndexedDB), `app.js` (screens and logic), `ia.js` (Anthropic API), `resumen.js` (book
+  databases), `sw.js` (service worker),
   `manifest.webmanifest`, `iconos/` (`icono.svg` is the source drawing; PNGs at 180, 192, 512).
 - Navigation: each screen has its own address after "#" (`#/buscar`, `#/libreros`,
   `#/librero/<id>`, `#/librero/<id>/renombrar`, `#/librero/<id>/eliminar`, `#/librero/nuevo`,
