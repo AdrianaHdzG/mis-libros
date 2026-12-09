@@ -119,7 +119,7 @@ async function mostrar() {
     else if (seccion === 'libro' && id === 'nuevo') await pantallaFormLibro(null, params);
     else if (seccion === 'libro' && accion === 'editar') await pantallaFormLibro(id, params);
     else if (seccion === 'libro' && id) await pantallaLibro(id);
-    else if (seccion === 'escanear') pantallaEscanear();
+    else if (seccion === 'escanear') await pantallaEscanear();
     else if (seccion === 'ajustes') await pantallaAjustes();
     else await pantallaBuscar();
   } catch (error) {
@@ -572,21 +572,251 @@ async function pantallaFormLibro(id, params) {
   });
 }
 
-// ---------------------------------------------------------------- Escanear y Ajustes (se completan en la ronda 2)
+// ---------------------------------------------------------------- Escanear
 
-function pantallaEscanear() {
-  pantalla.innerHTML = `
-    <h1>${t('escanearTitulo')}</h1>
-    <div class="vacio">
-      <p>${t('escanearProximamente')}</p>
-      <a class="boton boton-principal" href="#/libro/nuevo">${t('agregarAMano')}</a>
-    </div>`;
+// Lo que está pasando con la foto actual. Se guarda aquí para no perder la lista
+// si el usuario cambia de pestaña mientras la revisa.
+//   null                           -> pantalla inicial
+//   { estado: 'leyendo', ... }     -> esperando a la IA
+//   { estado: 'revision', filas }  -> lista para revisar y guardar
+//   { estado: 'guardado', ... }    -> ya se guardaron los libros
+let escaneo = null;
+let errorEscaneo = '';   // aviso que se muestra una vez en la pantalla inicial
+
+async function leerClaveIA() {
+  const ajuste = await leerUno('ajustes', 'claveIA');
+  return ajuste ? ajuste.valor : '';
 }
 
-async function pantallaAjustes() {
-  const [libros, libreros] = await Promise.all([leerTodos('libros'), leerTodos('libreros')]);
+async function pantallaEscanear() {
+  if (escaneo && escaneo.estado === 'leyendo') {
+    pantalla.innerHTML = `
+      <h1>${t('escanearTitulo')}</h1>
+      <div class="vacio">
+        <div class="cargando" aria-hidden="true"></div>
+        <p class="vacio-titulo" role="status">${t('leyendoLibros')}</p>
+        <p class="ayuda">${t('leyendoAyuda')}</p>
+      </div>
+      <img class="foto-escaneo" src="${escaneo.fotoUrl}" alt="">`;
+    return;
+  }
+  if (escaneo && escaneo.estado === 'revision') return pantallaRevision();
+  if (escaneo && escaneo.estado === 'guardado') {
+    pantalla.innerHTML = `
+      <h1>${t('escanearTitulo')}</h1>
+      <div class="vacio">
+        <p class="vacio-titulo">${t('guardeLibros', { libros: cuantosLibros(escaneo.cuantos), nombre: esc(escaneo.nombreLibrero) })}</p>
+        <button type="button" class="boton boton-principal" id="escanear-otra">${t('escanearOtra')}</button>
+        <a class="boton" href="#/librero/${escaneo.libreroId}">${t('verLibrero')}</a>
+      </div>`;
+    document.getElementById('escanear-otra').addEventListener('click', () => { escaneo = null; mostrar(); });
+    return;
+  }
 
-  // La versión es parte del nombre de la caché que crea sw.js ("mis-libros-0.1.0").
+  // Pantalla inicial
+  const [libreros, clave] = await Promise.all([leerTodos('libreros'), leerClaveIA()]);
+  if (libreros.length === 0) {
+    pantalla.innerHTML = `
+      <h1>${t('escanearTitulo')}</h1>
+      <div class="vacio">
+        <p>${t('escanearSinLibreros')}</p>
+        <a class="boton boton-principal" href="#/librero/nuevo">${t('nuevoLibrero')}</a>
+      </div>`;
+    return;
+  }
+  if (!clave) {
+    pantalla.innerHTML = `
+      <h1>${t('escanearTitulo')}</h1>
+      <div class="vacio">
+        <p>${t('escanearSinClave')}</p>
+        <a class="boton boton-principal" href="#/ajustes">${t('irAAjustes')}</a>
+        <a class="boton" href="#/libro/nuevo">${t('agregarAMano')}</a>
+      </div>`;
+    return;
+  }
+
+  ordenarPor(libreros, 'nombre');
+  const preferido = localStorage.getItem('ultimoLibrero');
+  const elegido = libreros.some(l => l.id === preferido) ? preferido : libreros[0].id;
+  const aviso = errorEscaneo;
+  errorEscaneo = '';
+
+  pantalla.innerHTML = `
+    <h1>${t('escanearTitulo')}</h1>
+    ${aviso ? `<div class="aviso" role="alert"><p>${aviso}</p></div>` : ''}
+    <label for="librero">${t('escanearLibrero')}</label>
+    <select id="librero">
+      ${libreros.map(l => `<option value="${l.id}" ${l.id === elegido ? 'selected' : ''}>${esc(l.nombre)}</option>`).join('')}
+    </select>
+    <p class="ayuda espacio-arriba">${t('escanearAyuda')}</p>
+    <div class="botones">
+      <label class="boton boton-principal">${t('tomarFoto')}
+        <input type="file" accept="image/*" capture="environment" class="oculto" data-foto></label>
+      <label class="boton">${t('elegirFoto')}
+        <input type="file" accept="image/*" class="oculto" data-foto></label>
+      ${aviso ? `<a class="boton" href="#/libro/nuevo">${t('agregarAMano')}</a>` : ''}
+    </div>`;
+
+  document.querySelectorAll('[data-foto]').forEach(campo => {
+    campo.addEventListener('change', () => {
+      const archivo = campo.files[0];
+      if (archivo) leerFoto(archivo, document.getElementById('librero').value, clave, libreros);
+    });
+  });
+}
+
+// Envía la foto a la IA y prepara la lista para revisar.
+async function leerFoto(archivo, libreroId, clave, libreros) {
+  localStorage.setItem('ultimoLibrero', libreroId);
+  if (!navigator.onLine) {
+    errorEscaneo = t('errorIA_sin_internet');
+    return mostrar();
+  }
+  escaneo = { estado: 'leyendo', libreroId, fotoUrl: URL.createObjectURL(archivo) };
+  mostrar();
+
+  try {
+    const [fotoBase64, libros] = await Promise.all([reducirFoto(archivo), leerTodos('libros')]);
+    const encontrados = await leerLibrosDeFoto(clave, fotoBase64);
+
+    // Marcar los que ya están en la biblioteca (mismo título y autor, sin importar acentos ni mayúsculas).
+    const existentes = {};
+    libros.forEach(l => { existentes[normalizar(l.titulo) + '|' + normalizar(l.autor)] = l.libreroId; });
+    const nombreLibrero = {};
+    libreros.forEach(l => { nombreLibrero[l.id] = l.nombre; });
+
+    escaneo.estado = 'revision';
+    escaneo.filas = encontrados.map(l => {
+      const donde = existentes[normalizar(l.titulo) + '|' + normalizar(l.autor)];
+      return {
+        titulo: l.titulo,
+        autor: l.autor,
+        seguro: l.seguro,
+        nota: l.nota,
+        yaLoTienes: donde !== undefined ? (nombreLibrero[donde] || '') : null,
+        marcado: donde === undefined,
+        editado: false
+      };
+    });
+  } catch (error) {
+    console.error(error);
+    URL.revokeObjectURL(escaneo.fotoUrl);
+    escaneo = null;
+    errorEscaneo = t('errorIA_' + (error.codigo || 'respuesta'));
+  }
+  // Solo redibujar si el usuario sigue en Escanear.
+  if (location.hash.startsWith('#/escanear')) mostrar();
+}
+
+// Lista de libros leídos: cada fila con su casilla, título y autor que se pueden corregir.
+async function pantallaRevision() {
+  const librero = await leerUno('libreros', escaneo.libreroId);
+  const filas = escaneo.filas;
+
+  if (filas.length === 0) {
+    pantalla.innerHTML = `
+      <h1>${t('escanearTitulo')}</h1>
+      <div class="vacio">
+        <p>${t('noEncontreLibros')}</p>
+        <button type="button" class="boton boton-principal" id="otra-foto">${t('otraFoto')}</button>
+      </div>
+      <img class="foto-escaneo" src="${escaneo.fotoUrl}" alt="">`;
+    document.getElementById('otra-foto').addEventListener('click', () => {
+      URL.revokeObjectURL(escaneo.fotoUrl);
+      escaneo = null;
+      mostrar();
+    });
+    return;
+  }
+
+  pantalla.innerHTML = `
+    <h1>${t('escanearTitulo')}</h1>
+    <p class="libro-lugar">${t('estaEn')} ${librero ? t('enLibrero', { nombre: esc(librero.nombre) }) : t('sinLibrero')}</p>
+    <p>${filas.length === 1 ? t('encontreUnLibro') : t('encontreLibros', { n: filas.length })}</p>
+    <img class="foto-escaneo" src="${escaneo.fotoUrl}" alt="">
+    <ul class="lista">
+      ${filas.map((fila, i) => `
+        <li class="fila-escaneo ${fila.seguro ? '' : 'fila-revisar'} ${fila.marcado ? '' : 'fila-apagada'}" data-fila="${i}">
+          <input type="checkbox" class="casilla" data-marcar="${i}" ${fila.marcado ? 'checked' : ''} aria-label="${t('incluirLibro')}">
+          <div class="fila-campos">
+            <input type="text" data-campo="titulo" data-i="${i}" value="${esc(fila.titulo)}" aria-label="${t('tituloCorto')}" placeholder="${t('tituloCorto')}">
+            <input type="text" data-campo="autor" data-i="${i}" value="${esc(fila.autor)}" aria-label="${t('autorCorto')}" placeholder="${t('autorCorto')}">
+            ${!fila.seguro || fila.yaLoTienes !== null ? `<div class="fila-pie">
+              ${fila.seguro ? '' : `<span class="insignia insignia-revisar">${t('revisar')}</span>`}
+              ${fila.yaLoTienes !== null ? `<span class="insignia insignia-ya">${t('yaLoTienes', { nombre: esc(fila.yaLoTienes) })}</span>` : ''}
+            </div>` : ''}
+            ${fila.nota && !fila.seguro ? `<p class="nota-ia">${esc(fila.nota)}</p>` : ''}
+          </div>
+        </li>`).join('')}
+    </ul>
+    <div class="barra-guardar">
+      <button type="button" class="boton boton-principal" id="guardar-escaneo"></button>
+      <button type="button" class="boton" id="descartar-escaneo">${t('descartar')}</button>
+    </div>`;
+
+  const botonGuardar = document.getElementById('guardar-escaneo');
+  function actualizarBoton() {
+    const cuantos = filas.filter(f => f.marcado && limpiar(f.titulo)).length;
+    botonGuardar.disabled = cuantos === 0;
+    botonGuardar.textContent = cuantos === 0 ? t('guardarNinguno') : cuantos === 1 ? t('guardarUnLibro') : t('guardarLibros', { n: cuantos });
+  }
+  actualizarBoton();
+
+  document.querySelectorAll('[data-marcar]').forEach(casilla => {
+    casilla.addEventListener('change', () => {
+      const i = Number(casilla.dataset.marcar);
+      filas[i].marcado = casilla.checked;
+      casilla.closest('li').classList.toggle('fila-apagada', !casilla.checked);
+      actualizarBoton();
+    });
+  });
+  document.querySelectorAll('[data-campo]').forEach(campo => {
+    campo.addEventListener('input', () => {
+      const fila = filas[Number(campo.dataset.i)];
+      fila[campo.dataset.campo] = campo.value;
+      fila.editado = true;
+      actualizarBoton();
+    });
+  });
+
+  document.getElementById('descartar-escaneo').addEventListener('click', () => {
+    if (!confirm(t('confirmarDescartar'))) return;
+    URL.revokeObjectURL(escaneo.fotoUrl);
+    escaneo = null;
+    mostrar();
+  });
+
+  botonGuardar.addEventListener('click', async () => {
+    botonGuardar.disabled = true;
+    const ahora = new Date().toISOString();
+    const nuevos = filas.filter(f => f.marcado && limpiar(f.titulo)).map(f => ({
+      id: nuevoId(),
+      titulo: limpiar(f.titulo),
+      autor: limpiar(f.autor),
+      libreroId: escaneo.libreroId,
+      lectura: 'no_leido',
+      notas: '',
+      // Si la IA no estaba segura y nadie corrigió la fila, queda para revisar.
+      porRevisar: !f.seguro && !f.editado,
+      resumenBD: '',
+      resumenBDFuente: '',
+      resumenIA: '',
+      fechaAlta: ahora,
+      fechaModificacion: ahora
+    }));
+    await guardarVarios('libros', nuevos);
+    URL.revokeObjectURL(escaneo.fotoUrl);
+    escaneo = { estado: 'guardado', cuantos: nuevos.length, libreroId: escaneo.libreroId, nombreLibrero: librero ? librero.nombre : '' };
+    mostrar();
+  });
+}
+
+// ---------------------------------------------------------------- Ajustes
+
+async function pantallaAjustes() {
+  const [libros, libreros, clave] = await Promise.all([leerTodos('libros'), leerTodos('libreros'), leerClaveIA()]);
+
+  // La versión es parte del nombre de la caché que crea sw.js ("mis-libros-0.2.0").
   let version = '-';
   if ('caches' in window) {
     const nuestra = (await caches.keys()).filter(n => n.startsWith('mis-libros-')).pop();
@@ -595,6 +825,16 @@ async function pantallaAjustes() {
 
   pantalla.innerHTML = `
     <h1>${t('ajustesTitulo')}</h1>
+    <section class="tarjeta">
+      <h2>${t('claveTitulo')}</h2>
+      <p class="ayuda">${t('claveExplicacion')}</p>
+      <label for="clave">${t('claveEtiqueta')}</label>
+      <input id="clave" type="password" value="${esc(clave)}" placeholder="sk-ant-..."
+        autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <p id="estado-clave" class="estado-clave" role="status"></p>
+      <button type="button" class="boton boton-principal" id="guardar-clave">${t('guardar')}</button>
+      ${clave ? `<button type="button" class="boton boton-peligro" id="borrar-clave">${t('borrarClave')}</button>` : ''}
+    </section>
     <section class="tarjeta">
       <h2>${t('tusDatos')}</h2>
       <p>${t('resumenDatos', {
@@ -607,6 +847,50 @@ async function pantallaAjustes() {
       <p class="ayuda">${t('ajustesProximamente')}</p>
     </section>
     <p class="version">${t('version', { version: esc(version) })}</p>`;
+
+  const campo = document.getElementById('clave');
+  const estado = document.getElementById('estado-clave');
+  const botonGuardar = document.getElementById('guardar-clave');
+
+  botonGuardar.addEventListener('click', async () => {
+    const nueva = campo.value.replace(/\s+/g, '');
+    if (!nueva) {
+      estado.className = 'estado-clave error';
+      estado.textContent = t('claveVacia');
+      return;
+    }
+    botonGuardar.disabled = true;
+    estado.className = 'estado-clave';
+    estado.textContent = t('claveComprobando');
+    let mensaje = t('claveGuardada');
+    try {
+      await comprobarClave(nueva);
+    } catch (error) {
+      if (error.codigo === 'clave') {
+        botonGuardar.disabled = false;
+        estado.className = 'estado-clave error';
+        estado.textContent = t('claveNoValida');
+        return;
+      }
+      mensaje = t('claveGuardadaSinComprobar'); // sin internet u otro problema: se guarda igual
+    }
+    await guardar('ajustes', { clave: 'claveIA', valor: nueva });
+    await pantallaAjustes();
+    const nuevoEstado = document.getElementById('estado-clave');
+    nuevoEstado.className = 'estado-clave correcto';
+    nuevoEstado.textContent = mensaje;
+  });
+
+  if (clave) {
+    document.getElementById('borrar-clave').addEventListener('click', async () => {
+      if (!confirm(t('confirmarBorrarClave'))) return;
+      await borrar('ajustes', 'claveIA');
+      await pantallaAjustes();
+      const nuevoEstado = document.getElementById('estado-clave');
+      nuevoEstado.className = 'estado-clave correcto';
+      nuevoEstado.textContent = t('claveBorrada');
+    });
+  }
 }
 
 // ---------------------------------------------------------------- Inicio

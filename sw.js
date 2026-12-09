@@ -6,7 +6,7 @@
  * así el teléfono nota que hay algo nuevo, descarga los archivos otra vez y borra la copia vieja.
  */
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const CACHE = 'mis-libros-' + VERSION;
 
 const ARCHIVOS = [
@@ -15,6 +15,7 @@ const ARCHIVOS = [
   'estilos.css',
   'textos.js',
   'datos.js',
+  'ia.js',
   'app.js',
   'manifest.webmanifest',
   'iconos/icono-180.png',

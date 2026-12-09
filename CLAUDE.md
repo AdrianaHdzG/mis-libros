@@ -127,7 +127,7 @@ Buscar is the home screen.
 - Adding a book that already exists (same normalized title + author) asks for confirmation:
   "Ya tienes este libro (en Librero X). ¿Agregarlo de todas formas?"
 
-### 6.4 Escanear (round 2)
+### 6.4 Escanear
 1. Choose the bookshelf (required, preselect the last one used).
 2. Button "Tomar foto" (camera) and "Elegir foto" (photo library).
    Use <input type="file" accept="image/*" capture="environment"> and a second input without capture.
@@ -136,14 +136,22 @@ Buscar is the home screen.
    editable title and author. Rows the AI is unsure about are highlighted and marked
    "Revisar". Books that already exist in the library (normalized title + author match)
    are marked "Ya lo tienes (en Librero X)" and unchecked by default.
-5. Button "Guardar N libros". Saves to the chosen bookshelf.
+5. Button "Guardar N libros". Saves to the chosen bookshelf. Then "Escanear otra foto"
+   (same bookshelf preselected) or "Ver librero".
+- One photo at a time (decided; several at once may come later).
+- The photo is shown above the review list so titles can be checked against it.
+- The review list is kept in memory while the app is open, so switching tabs does not lose it.
+- If the user edits the title or author of an unsure row, it counts as reviewed
+  (porRevisar=false). Unsure rows not edited are saved with porRevisar=true.
 - If there is no API key: show a message explaining photo reading needs a key in Ajustes,
   and offer "Agregar a mano" instead.
 - If offline: say that reading photos needs internet.
 
 ### 6.5 Ajustes
 - API key field (masked), buttons "Guardar" and "Borrar clave", short explanation that the
-  key stays only on this phone. (round 2)
+  key stays only on this phone. On "Guardar" the key is checked with a free call
+  (GET /v1/models). An invalid key is not saved. If it cannot be checked (no internet,
+  service busy) it is saved anyway with a note.
 - "Respaldo": "Exportar" downloads a JSON file with all bookshelves and books
   (NEVER includes the API key). "Importar" loads such a file (ask: replace all, or add). (round 4)
 - Number of books stored. App version.
@@ -151,12 +159,18 @@ Buscar is the home screen.
 ## 7. AI photo reading (Anthropic API)
 - Call the Anthropic Messages API directly from the browser with the user's key
   (requires the header anthropic-dangerous-direct-browser-access: true).
-- Use a current Claude model with vision; check the Anthropic docs for the current model
-  name rather than guessing. Keep the model name in one constant.
-- Before sending: resize the photo in the browser (long edge about 1568 px, JPEG) to keep
-  cost and upload time low.
-- Prompt: read every book spine visible in the photo; return ONLY JSON, an array of
-  {titulo, autor, seguro: true/false, nota}. Rules: list each physical book once; include
+- Model: Claude Opus 5.5 (`claude-opus-5-5`), constant `MODELO_IA` in `ia.js` (chosen by the
+  owner for best reading of small spine text; roughly US$0.05 to 0.10 per photo).
+- All AI code lives in `ia.js`, using plain `fetch()` (no Anthropic SDK: it would need npm or
+  an external download). API version header `2026-10-21`.
+- Before sending: resize the photo in the browser to a long edge of 2576 px, JPEG quality 0.85
+  (2576 px is the most current models use; the old 1568 px limit is outdated).
+- The answer is requested with structured output (`output_config.format`, JSON schema
+  `{libros: [{titulo, autor, seguro, nota}]}`), effort `medium`, and Anthropic's server-side
+  fallback (`fallbacks: "default"`, beta header `server-side-fallback-2026-07-01`) so a wrong
+  refusal is retried on another model. Requests time out after 2 minutes.
+- Prompt: read every book spine visible in the photo; return ONLY JSON, a list of
+  {titulo, autor, seguro: true/false, nota}. Titles in normal capitalisation, not all caps. Rules: list each physical book once; include
   books lying flat on top; if the title is unreadable but the author is readable, return
   titulo "(título ilegible)"; if partly readable, give the best reading and seguro=false;
   do not invent books from blurred edges; keep titles in the language printed on the spine.
@@ -164,7 +178,8 @@ Buscar is the home screen.
 - seguro=false -> porRevisar=true.
 - AI summary: separate call with title + author, asking for a short summary in Spanish
   (3 to 5 sentences), and to say plainly if it does not know the book rather than invent one.
-- Show friendly Spanish errors for: invalid key, no credit, no internet, timeout.
+- Show friendly Spanish errors for: invalid key, no credit, spend limit reached, service
+  busy, refusal, unreadable answer, no internet, timeout.
 
 ## 8. Book database summary
 - Free sources, no key: Open Library search API, and Google Books API as fallback.
@@ -180,8 +195,9 @@ Buscar is the home screen.
 
 ## 10. Build order (one branch per round)
 1. Core: app shell, manifest, service worker, IndexedDB, Libreros (create/rename/delete),
-   add book by hand, Libro screen with reading status and notes, Buscar. (branch `ronda-1-base`)
+   add book by hand, Libro screen with reading status and notes, Buscar. (branch `ronda-1-base`, merged)
 2. Escanear with AI photo reading and the review list, Ajustes with the API key.
+   (branch `ronda-2-escanear`)
 3. Summaries: database summary and AI summary.
 4. Respaldo (export/import), polish, testing on iPhone.
 5. Loading the main user's library (see open items).
@@ -197,14 +213,14 @@ After each round: give the branch name, what changed, and what to test on the ph
 - [x] Create the public repo `mis-libros`.
 - [x] Protect `main` (classic branch protection: require a pull request, no approvals,
       do not allow bypassing). Merges are done through a pull request on GitHub.
-- [ ] After the first merge: Settings > Pages > Deploy from branch: main (folder: / root).
-- [ ] Anthropic API key (needed from round 2): console.anthropic.com > Billing (add small
+- [x] Settings > Pages > Deploy from branch: main (folder: / root).
+- [ ] Anthropic API key (needed to test round 2): console.anthropic.com > Billing (add small
       prepaid credit) > set a monthly spend limit > API Keys > Create Key ("mis-libros"),
       copy it (shown once), paste it in the app under Ajustes.
 
 ## 13. Technical decisions
 - Files: `index.html` (frame and tab bar), `estilos.css`, `textos.js`, `datos.js`
-  (IndexedDB), `app.js` (screens and logic), `sw.js` (service worker),
+  (IndexedDB), `app.js` (screens and logic), `ia.js` (Anthropic API), `sw.js` (service worker),
   `manifest.webmanifest`, `iconos/` (`icono.svg` is the source drawing; PNGs at 180, 192, 512).
 - Navigation: each screen has its own address after "#" (`#/buscar`, `#/libreros`,
   `#/librero/<id>`, `#/librero/<id>/renombrar`, `#/librero/<id>/eliminar`, `#/librero/nuevo`,
@@ -215,5 +231,5 @@ After each round: give the branch name, what changed, and what to test on the ph
   in every delivery so phones download the new files. Ajustes reads it from the cache name.
   When a new version installs while the app is open, the app reloads itself (saving notes first).
 - IndexedDB database `mis-libros`, version 1, stores `libreros`, `libros` (index `libreroId`)
-  and `ajustes`. Ids are random UUIDs.
+  and `ajustes` (the API key is stored as `{clave: "claveIA", valor}`). Ids are random UUIDs.
 - The last bookshelf used is remembered in localStorage (`ultimoLibrero`).
