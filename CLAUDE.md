@@ -32,7 +32,9 @@ It may later be shared with family or made public, so it must not contain anythi
 
 ## 3. Technology
 - Static web app (PWA) hosted on GitHub Pages from the main branch.
-  URL: https://adrianahdzg.github.io/mis-libros/
+  URL: https://adrianahdzg.github.io/mis-libros/ (kept on purpose; a free GitHub organisation
+  name or an own domain were considered. Changing the address later means the app starts empty
+  at the new address: Exportar, reinstall the icon, Importar, paste the key again.)
 - Installed on iPhone via Safari > Compartir > Agregar a inicio (opens full screen, own icon).
   Includes a web app manifest, app icons and apple-touch-icon / iOS meta tags.
 - Offline first:
@@ -230,14 +232,13 @@ Buscar is the home screen.
 2. Escanear with AI photo reading and the review list, Ajustes with the API key.
    (branch `ronda-2-escanear`, merged)
 3. Summaries: database summary and AI summary. (branch `ronda-3-resumenes`, merged)
-4. Respaldo (export/import), polish, testing on iPhone. (branch `ronda-4-respaldo`)
-5. Loading the main user's library (see open items).
+4. Respaldo (export/import), polish, testing on iPhone. (branch `ronda-4-respaldo`, merged)
+5. Loading the main user's library: decided (B), the owner scans the books through the app
+   (this also tests it). Fixes found while scanning go in later branches.
 
 After each round: give the branch name, what changed, and what to test on the phone.
 
 ## 11. Open items (ask when we get there)
-- How to load the main user's books: (A) photos sorted by bookshelf are sent and Claude
-  produces an import file, (B) they are scanned through the app, or both.
 - Adding other languages (later).
 
 ## 12. Setup steps for the owner (remind when relevant)
