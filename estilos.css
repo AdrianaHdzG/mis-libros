@@ -65,7 +65,7 @@ p { margin: 0 0 12px; }
 
 input, select, textarea, button { font: inherit; font-size: var(--texto-base); }
 
-input[type="text"], input[type="search"], select, textarea {
+input[type="text"], input[type="search"], input[type="password"], select, textarea {
   width: 100%;
   min-height: var(--alto-boton);
   padding: 12px 14px;
@@ -277,3 +277,68 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--color-acento); 
   stroke-linejoin: round;
 }
 .pestanas a[aria-current="page"] { color: var(--color-acento); }
+
+/* ---------- Escanear ---------- */
+
+.oculto { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.boton { position: relative; }
+.boton:disabled { opacity: 0.5; cursor: default; }
+.espacio-arriba { margin-top: 14px; }
+
+.cargando {
+  width: 48px;
+  height: 48px;
+  margin: 8px auto 20px;
+  border: 5px solid var(--color-acento-suave);
+  border-top-color: var(--color-acento);
+  border-radius: 50%;
+  animation: girar 1s linear infinite;
+}
+@keyframes girar { to { transform: rotate(360deg); } }
+
+.foto-escaneo {
+  display: block;
+  width: 100%;
+  max-height: 40vh;
+  margin: 16px 0;
+  object-fit: contain;
+  background: var(--color-borde);
+  border-radius: var(--radio);
+}
+
+.fila-escaneo {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  background: var(--color-superficie);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+}
+.fila-revisar { background: var(--color-aviso-fondo); border-color: var(--color-aviso); }
+.fila-apagada .fila-campos { opacity: 0.5; }
+.casilla { flex: none; width: 30px; height: 30px; margin: 12px 0 0; accent-color: var(--color-acento); }
+.fila-campos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.fila-campos input[type="text"] { min-height: 48px; padding: 8px 12px; }
+.fila-campos input[data-campo="titulo"] { font-weight: 600; }
+.fila-campos .fila-pie { margin-top: 0; }
+.nota-ia { margin: 0; color: var(--color-aviso); font-size: var(--texto-chico); }
+.insignia-ya { color: var(--color-texto); background: var(--color-fondo); }
+
+.barra-guardar {
+  position: sticky;
+  bottom: calc(var(--alto-pestanas) + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 20px calc(-1 * var(--espacio)) 0;
+  padding: 12px var(--espacio);
+  background: var(--color-fondo);
+  border-top: 1px solid var(--color-borde);
+}
+
+/* ---------- Ajustes ---------- */
+
+.estado-clave { min-height: 1.4em; margin: 10px 0 0; font-size: var(--texto-chico); color: var(--color-texto-suave); }
+.estado-clave.correcto { color: var(--color-acento); font-weight: 600; }
+.estado-clave.error { color: var(--color-peligro); font-weight: 600; }

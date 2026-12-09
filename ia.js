@@ -1,0 +1,173 @@
+/*
+ * ia.js: todo lo que habla con la IA de Anthropic (Claude).
+ * - reducirFoto(): achica la foto en el teléfono antes de enviarla (menos costo y menos espera).
+ * - comprobarClave(): revisa que la clave funcione (no cuesta nada).
+ * - leerLibrosDeFoto(): envía la foto y recibe la lista de libros que se ven en ella.
+ * Las llamadas van directo del teléfono a Anthropic con la clave del usuario; no hay servidor propio.
+ * Si algo falla se lanza un ErrorIA con un "codigo" (sin_internet, tiempo, clave, credito, limite,
+ * ocupado, rechazo, respuesta). app.js muestra el texto de cada código desde textos.js.
+ */
+
+const MODELO_IA = 'claude-opus-5-5';           // modelo actual de Claude con visión
+const URL_API = 'https://api.anthropic.com/v1';
+const VERSION_API = '2026-10-21';
+const LADO_MAXIMO_FOTO = 2576;                 // píxeles del lado largo (lo máximo que aprovecha el modelo)
+const TIEMPO_MAXIMO_MS = 120000;               // 2 minutos
+
+class ErrorIA extends Error {
+  constructor(codigo, detalle) {
+    super(detalle || codigo);
+    this.codigo = codigo;
+  }
+}
+
+function encabezadosIA(clave) {
+  return {
+    'content-type': 'application/json',
+    'x-api-key': clave,
+    'anthropic-version': VERSION_API,
+    // Necesario para llamar a la API directo desde el navegador.
+    'anthropic-dangerous-direct-browser-access': 'true'
+  };
+}
+
+// Hace la petición a la API y traduce los problemas a un ErrorIA.
+async function peticionIA(ruta, opciones) {
+  if (!navigator.onLine) throw new ErrorIA('sin_internet');
+  const cancelar = new AbortController();
+  const temporizador = setTimeout(() => cancelar.abort(), TIEMPO_MAXIMO_MS);
+  let respuesta;
+  try {
+    respuesta = await fetch(URL_API + ruta, { ...opciones, signal: cancelar.signal });
+  } catch (error) {
+    throw new ErrorIA(error.name === 'AbortError' ? 'tiempo' : 'sin_internet', error.message);
+  } finally {
+    clearTimeout(temporizador);
+  }
+
+  if (respuesta.ok) return respuesta.json();
+
+  // Leer el mensaje de error de Anthropic para elegir el aviso correcto.
+  let mensaje = '';
+  try { mensaje = (await respuesta.json()).error.message || ''; } catch (e) { /* sin detalle */ }
+  if (respuesta.status === 401 || respuesta.status === 403) throw new ErrorIA('clave', mensaje);
+  if (/credit balance/i.test(mensaje)) throw new ErrorIA('credito', mensaje);
+  if (/usage limit|spend limit/i.test(mensaje)) throw new ErrorIA('limite', mensaje);
+  if (respuesta.status === 429 || respuesta.status >= 500) throw new ErrorIA('ocupado', mensaje);
+  throw new ErrorIA('respuesta', respuesta.status + ' ' + mensaje);
+}
+
+// Revisa la clave pidiendo la lista de modelos (gratis). Devuelve true o lanza ErrorIA.
+async function comprobarClave(clave) {
+  await peticionIA('/models?limit=1', { method: 'GET', headers: encabezadosIA(clave) });
+  return true;
+}
+
+// Achica la foto: lado largo de LADO_MAXIMO_FOTO como máximo, en JPEG. Devuelve el texto base64.
+async function reducirFoto(archivo) {
+  const url = URL.createObjectURL(archivo);
+  try {
+    const imagen = new Image();
+    imagen.src = url;
+    await imagen.decode(); // el navegador ya gira la foto según cómo se tomó
+    const escala = Math.min(1, LADO_MAXIMO_FOTO / Math.max(imagen.naturalWidth, imagen.naturalHeight));
+    const lienzo = document.createElement('canvas');
+    lienzo.width = Math.round(imagen.naturalWidth * escala);
+    lienzo.height = Math.round(imagen.naturalHeight * escala);
+    lienzo.getContext('2d').drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
+    const datos = lienzo.toDataURL('image/jpeg', 0.85);
+    return datos.slice(datos.indexOf(',') + 1);
+  } catch (error) {
+    throw new ErrorIA('foto', error.message);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const INSTRUCCIONES_FOTO = `Esta foto muestra libros en un librero. Lee el lomo (o la portada, si se ve de frente) de cada libro y devuelve la lista.
+
+Reglas:
+- Cada libro físico aparece una sola vez, en orden de izquierda a derecha y de arriba abajo.
+- Incluye también los libros acostados encima de otros.
+- Escribe el título y el autor tal como están impresos, en el idioma del lomo. No los traduzcas.
+- Usa mayúsculas y minúsculas normales aunque el lomo esté todo en mayúsculas (por ejemplo "Pedro Páramo", no "PEDRO PÁRAMO").
+- Si no se ve el autor, deja "autor" vacío.
+- Si el título no se puede leer pero el autor sí, usa "(título ilegible)" como título y seguro = false.
+- Si solo se lee una parte, da tu mejor lectura y seguro = false.
+- seguro = true solo si leíste el título con claridad.
+- No inventes libros a partir de bordes borrosos o cortados que no se pueden leer.
+- "nota": vacía, o una explicación muy corta en español de lo que no estaba claro.
+- Si no hay libros que se puedan leer, devuelve la lista vacía.`;
+
+// Forma exacta de la respuesta que pedimos a la IA.
+const ESQUEMA_FOTO = {
+  type: 'object',
+  properties: {
+    libros: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          titulo: { type: 'string' },
+          autor: { type: 'string' },
+          seguro: { type: 'boolean' },
+          nota: { type: 'string' }
+        },
+        required: ['titulo', 'autor', 'seguro', 'nota'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['libros'],
+  additionalProperties: false
+};
+
+// Envía la foto (base64 JPEG) y devuelve [{titulo, autor, seguro, nota}, ...].
+async function leerLibrosDeFoto(clave, fotoBase64) {
+  const datos = await peticionIA('/messages', {
+    method: 'POST',
+    headers: {
+      ...encabezadosIA(clave),
+      // Si el modelo se niega por error, Anthropic reintenta solo con otro modelo adecuado.
+      'anthropic-beta': 'server-side-fallback-2026-07-01'
+    },
+    body: JSON.stringify({
+      model: MODELO_IA,
+      max_tokens: 16000,
+      fallbacks: 'default',
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: ESQUEMA_FOTO } },
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: fotoBase64 } },
+          { type: 'text', text: INSTRUCCIONES_FOTO }
+        ]
+      }]
+    })
+  });
+
+  if (datos.stop_reason === 'refusal') throw new ErrorIA('rechazo');
+  if (datos.stop_reason === 'max_tokens') throw new ErrorIA('respuesta', 'max_tokens');
+  const bloque = (datos.content || []).find(b => b.type === 'text');
+  if (!bloque) throw new ErrorIA('respuesta', 'sin texto');
+
+  // Leer el JSON con cuidado: quitar ``` si viniera, aceptar lista sola u objeto {libros}.
+  let resultado;
+  try {
+    const texto = bloque.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    resultado = JSON.parse(texto);
+  } catch (error) {
+    throw new ErrorIA('respuesta', 'JSON no válido');
+  }
+  const lista = Array.isArray(resultado) ? resultado : resultado.libros;
+  if (!Array.isArray(lista)) throw new ErrorIA('respuesta', 'sin lista');
+
+  return lista
+    .map(l => ({
+      titulo: String(l.titulo ?? '').trim(),
+      autor: String(l.autor ?? '').trim(),
+      seguro: l.seguro === true,
+      nota: String(l.nota ?? '').trim()
+    }))
+    .filter(l => l.titulo || l.autor);
+}
