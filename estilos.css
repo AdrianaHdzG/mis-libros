@@ -1,0 +1,279 @@
+/*
+ * estilos.css: aspecto de Mis Libros.
+ * Los colores y tamaños están como variables en :root (aquí arriba) para cambiarlos en un solo lugar.
+ * Pensado para iPhone: texto grande, botones grandes y respeto de las zonas seguras de la pantalla.
+ */
+
+:root {
+  /* Colores */
+  --color-fondo: #faf7f2;
+  --color-superficie: #ffffff;
+  --color-texto: #1f1d1a;
+  --color-texto-suave: #5f5a52;
+  --color-borde: #d8d1c5;
+  --color-acento: #3f6b50;
+  --color-acento-texto: #ffffff;
+  --color-acento-suave: #e2ece5;
+  --color-aviso: #7a4f00;
+  --color-aviso-fondo: #fbefd6;
+  --color-peligro: #a3352a;
+  --color-peligro-fondo: #fbe9e6;
+
+  /* Tamaños */
+  --texto-base: 19px;
+  --texto-chico: 16px;
+  --texto-grande: 22px;
+  --texto-titulo: 28px;
+  --alto-boton: 54px;
+  --alto-pestanas: 64px;
+  --radio: 12px;
+  --espacio: 16px;
+
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--color-fondo);
+  color: var(--color-texto);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: var(--texto-base);
+  line-height: 1.4;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pantalla {
+  max-width: 640px;
+  margin: 0 auto;
+  padding:
+    calc(var(--espacio) + env(safe-area-inset-top))
+    calc(var(--espacio) + env(safe-area-inset-right))
+    calc(var(--alto-pestanas) + env(safe-area-inset-bottom) + 32px)
+    calc(var(--espacio) + env(safe-area-inset-left));
+}
+
+h1 { font-size: var(--texto-titulo); line-height: 1.2; margin: 8px 0 16px; overflow-wrap: anywhere; }
+h2 { font-size: var(--texto-grande); margin: 28px 0 12px; }
+a { color: var(--color-acento); }
+p { margin: 0 0 12px; }
+
+/* ---------- Campos ---------- */
+
+input, select, textarea, button { font: inherit; font-size: var(--texto-base); }
+
+input[type="text"], input[type="search"], select, textarea {
+  width: 100%;
+  min-height: var(--alto-boton);
+  padding: 12px 14px;
+  border: 2px solid var(--color-borde);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+  color: var(--color-texto);
+  -webkit-appearance: none;
+  appearance: none;
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--color-acento); }
+textarea { resize: vertical; line-height: 1.4; }
+
+select {
+  padding-right: 44px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235f5a52' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 22px;
+}
+
+label { display: block; font-weight: 600; margin: 18px 0 8px; }
+
+.caja-busqueda { font-size: var(--texto-grande); min-height: 60px; }
+
+/* ---------- Botones ---------- */
+
+.boton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--alto-boton);
+  padding: 12px 18px;
+  border: 2px solid var(--color-acento);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+  color: var(--color-acento);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.boton:active { opacity: 0.7; }
+.boton-principal { background: var(--color-acento); color: var(--color-acento-texto); }
+.boton-peligro { border-color: var(--color-peligro); color: var(--color-peligro); }
+
+.botones { display: flex; flex-direction: column; gap: 12px; margin-top: 28px; }
+.botones-fila { display: flex; gap: 12px; margin-top: 12px; }
+.botones-fila .boton { flex: 1; }
+
+.boton-volver, .enlace {
+  min-height: 44px;
+  padding: 10px 0;
+  border: none;
+  background: none;
+  color: var(--color-acento);
+  font-weight: 600;
+  cursor: pointer;
+}
+.enlace { text-decoration: underline; }
+
+a:focus-visible, button:focus-visible { outline: 3px solid var(--color-acento); outline-offset: 2px; }
+
+/* ---------- Listas de libros y libreros ---------- */
+
+.lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+
+.fila {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  background: var(--color-superficie);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+  color: var(--color-texto);
+  text-decoration: none;
+}
+.fila:active { background: var(--color-acento-suave); }
+.fila-titulo { font-size: var(--texto-grande); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.fila-autor { color: var(--color-texto-suave); }
+.fila-pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--color-texto-suave);
+  font-size: var(--texto-chico);
+}
+.fila-librero { flex-direction: row; justify-content: space-between; align-items: center; gap: 12px; }
+.fila-cuenta { color: var(--color-texto-suave); font-size: var(--texto-chico); white-space: nowrap; }
+
+.insignia {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: var(--texto-chico);
+  font-weight: 600;
+}
+.insignia-no_leido { color: var(--color-texto-suave); }
+.insignia-leido_recuerdo { color: var(--color-acento); background: var(--color-acento-suave); }
+.insignia-leido_no_recuerdo { color: var(--color-aviso); background: var(--color-aviso-fondo); }
+.insignia-revisar { color: var(--color-peligro); background: var(--color-peligro-fondo); }
+
+/* ---------- Mensajes y tarjetas ---------- */
+
+.ayuda, .suave, .cuenta { color: var(--color-texto-suave); }
+.cuenta { margin: 16px 0 10px; font-size: var(--texto-chico); }
+
+.vacio { text-align: center; padding: 28px 8px; }
+.vacio-titulo { font-size: var(--texto-titulo); font-weight: 700; margin-bottom: 8px; }
+.vacio .boton { margin-top: 20px; }
+
+.tarjeta {
+  margin-top: 16px;
+  padding: 4px 16px 16px;
+  background: var(--color-superficie);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+}
+.tarjeta h2 { margin-top: 14px; }
+.tarjeta .boton { margin-top: 14px; }
+.tarjeta p:last-child { margin-bottom: 0; }
+
+.aviso {
+  margin: 16px 0;
+  padding: 14px 16px 16px;
+  background: var(--color-aviso-fondo);
+  color: var(--color-aviso);
+  border-radius: var(--radio);
+}
+.aviso p { margin-bottom: 6px; }
+.aviso .boton { border-color: var(--color-aviso); color: var(--color-aviso); }
+
+.error { min-height: 1.4em; margin: 10px 0 0; color: var(--color-peligro); font-weight: 600; }
+.estado-guardado { min-height: 1.4em; margin: 6px 0 0; color: var(--color-acento); font-size: var(--texto-chico); }
+.version { margin-top: 32px; text-align: center; color: var(--color-texto-suave); font-size: var(--texto-chico); }
+
+/* ---------- Pantalla de libro ---------- */
+
+.libro-titulo { margin-bottom: 6px; }
+.libro-autor { font-size: var(--texto-grande); margin-bottom: 8px; }
+
+.opciones-lectura { display: flex; flex-direction: column; gap: 10px; }
+.opcion-lectura {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--alto-boton);
+  padding: 12px 16px;
+  border: 2px solid var(--color-borde);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+  color: var(--color-texto);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.opcion-lectura::before {
+  content: "";
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--color-borde);
+  border-radius: 50%;
+}
+.opcion-lectura[aria-pressed="true"] { border-color: var(--color-acento); background: var(--color-acento-suave); }
+.opcion-lectura[aria-pressed="true"]::before {
+  border-color: var(--color-acento);
+  background: var(--color-acento);
+  box-shadow: inset 0 0 0 4px var(--color-acento-suave);
+}
+
+/* ---------- Barra de pestañas ---------- */
+
+.pestanas {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--color-superficie);
+  border-top: 1px solid var(--color-borde);
+}
+.pestanas a {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: var(--alto-pestanas);
+  color: var(--color-texto-suave);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.pestanas svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pestanas a[aria-current="page"] { color: var(--color-acento); }

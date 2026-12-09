@@ -1,0 +1,14 @@
+<!-- icono.svg: dibujo original del icono de la app (libros en un librero). Los PNG de esta carpeta se generan a partir de este archivo. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#3f6b50"/>
+  <rect x="98" y="158" width="62" height="226" rx="10" fill="#f3ece0"/>
+  <rect x="110" y="190" width="38" height="10" rx="3" fill="#3f6b50" opacity="0.35"/>
+  <rect x="110" y="330" width="38" height="10" rx="3" fill="#3f6b50" opacity="0.35"/>
+  <rect x="172" y="128" width="74" height="256" rx="10" fill="#e8c27a"/>
+  <rect x="186" y="166" width="46" height="12" rx="3" fill="#3f6b50" opacity="0.35"/>
+  <rect x="186" y="330" width="46" height="12" rx="3" fill="#3f6b50" opacity="0.35"/>
+  <rect x="258" y="176" width="56" height="208" rx="10" fill="#f3ece0"/>
+  <rect x="270" y="206" width="32" height="10" rx="3" fill="#3f6b50" opacity="0.35"/>
+  <rect x="359" y="188" width="56" height="196" rx="10" fill="#d9a3a0" transform="rotate(-12 359 384)"/>
+  <rect x="76" y="384" width="360" height="22" rx="8" fill="#f3ece0"/>
+</svg>

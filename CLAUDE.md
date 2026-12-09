@@ -1,0 +1,219 @@
+<!-- CLAUDE.md: especificación del proyecto e instrucciones de trabajo para Claude Code. Se mantiene al día cuando cambia una decisión. -->
+
+# Project spec: "Mis Libros" (home library web app)
+
+## 1. Purpose
+A very simple mobile web app for cataloguing a home library. The main user is a Spanish
+speaker, not technical, who uses an iPhone. They want to:
+1. Photograph their bookshelves and get the list of books on their phone.
+2. In a bookshop, check: "Do I already have this book? Where is it? What is it about?
+   Did I read it? Do I have notes?"
+
+SIMPLICITY IS THE MAIN REQUIREMENT. Few screens, big buttons, large text, no clutter.
+
+The project owner tests it first on their own phone. Later only the main user uses it.
+It may later be shared with family or made public, so it must not contain anything personal.
+
+## 2. Working rules for Claude Code
+- Explain the reasoning/plan first, then implement. Ask when a decision is needed; do not
+  assume, extrapolate or skip steps.
+- Repo: `AdrianaHdzG/mis-libros` (public).
+- Git: never push to main. Push to a branch and say which branch is ready. The owner merges
+  and deletes branches. Never open a new branch until the previous one has been merged/closed.
+- Commit author: `AdrianaHdzG <193433088+AdrianaHdzG@users.noreply.github.com>` (GitHub private
+  email, so no real email appears in the public history).
+- Every file starts with a short description header comment (except files whose format does
+  not allow comments: `manifest.webmanifest` (JSON), `LICENSE` and the PNG images).
+- Keep code simple and readable: plain HTML, CSS and JavaScript. No framework, no build
+  step, no npm dependencies unless agreed first. Prefer writing logic inline over many
+  small helper functions where that keeps it easy to follow.
+- Never use em-dashes in any text (UI text, docs, comments).
+- Keep this file updated when a decision changes (see section 13).
+
+## 3. Technology
+- Static web app (PWA) hosted on GitHub Pages from the main branch.
+  URL: https://adrianahdzg.github.io/mis-libros/
+- Installed on iPhone via Safari > Compartir > Agregar a inicio (opens full screen, own icon).
+  Includes a web app manifest, app icons and apple-touch-icon / iOS meta tags.
+- Offline first:
+  - Service worker caches all app files so the app opens with no internet.
+  - All data stored on the device in IndexedDB.
+  - Calls navigator.storage.persist() to reduce the risk of iOS clearing data.
+- Works without internet: search, browse bookshelves, open a book, reading status, notes,
+  add/edit by hand.
+- Needs internet: photo reading (AI), fetching summaries. Once fetched, a summary is stored
+  and available offline.
+- No backend server. No accounts. No data ever leaves the phone except the API calls below.
+
+## 4. Language
+- All UI text in Spanish (Mexican Spanish).
+- All UI strings live in ONE file (`textos.js`) as a dictionary, so other languages
+  can be added later with a language switch. No text hard-coded in the HTML/JS
+  (only exception: the app name in `index.html` `<title>` and the iOS title tag, which iOS
+  reads before JavaScript runs).
+
+## 5. Data model
+
+### Librero (bookshelf), one level only
+- id
+- nombre (e.g. "Estudio", "Sala", "Recámara"). Names are unique (ignoring accents and case).
+- fechaCreacion
+The app starts EMPTY (no preset bookshelves). The user creates them.
+"Todos" is NOT a bookshelf: it is the view showing every book.
+
+### Libro (book)
+- id
+- titulo
+- autor (may be empty)
+- libreroId
+- lectura: one of
+    "no_leido"        -> label "No leído"
+    "leido_recuerdo"  -> label "Leído y lo recuerdo"
+    "leido_no_recuerdo" -> label "Leído pero no lo recuerdo"
+  default "no_leido"
+- notas (free text, "Mis notas")
+- porRevisar (boolean): true when the AI was unsure of the reading, so the user can check it
+- resumenBD (text or empty) + resumenBDFuente (e.g. "Open Library" / "Google Books")
+- resumenIA (text or empty)
+- fechaAlta, fechaModificacion
+
+### Ajustes (settings)
+- claveIA (the Anthropic API key), stored only on the device (IndexedDB store `ajustes`)
+
+## 6. Screens
+Bottom tab bar with 4 tabs: Buscar, Libreros, Escanear, Ajustes.
+Buscar is the home screen.
+
+### 6.1 Buscar (home)
+- One large search box at the top, focused on open.
+- Searches title AND author, across all bookshelves.
+- Search ignores accents, upper/lower case, punctuation and extra spaces
+  ("pedro paramo" finds "Pedro Páramo"). Partial words match. Every typed word must appear
+  in the title or author, in any order ("paramo rulfo" works).
+- Results list: title (large), author, bookshelf name, and a small reading-status badge.
+- If no results: a clear message "No lo tienes" plus a button "Agregar a mano"
+  (the form opens with the searched text as title).
+- Tapping a result opens the Libro screen.
+- The last search text is kept when coming back to Buscar.
+
+### 6.2 Libro (book detail)
+- Title, author, bookshelf ("Está en: Librero Hombres").
+- Reading status: three large buttons, one selected at a time:
+  No leído / Leído y lo recuerdo / Leído pero no lo recuerdo. Saves immediately.
+- "Mis notas": large text box, saves automatically (shortly after typing stops, when leaving
+  the box, when leaving the screen and when the app goes to the background).
+- "De qué trata" (round 3):
+  - Summary from the book database, with its source shown.
+    If not yet fetched: button "Buscar resumen". If not found: "No se encontró resumen".
+  - AI summary: button "Resumen con IA". Shown under a clear label
+    "Resumen generado por IA (puede contener errores)".
+  - Both summaries are fetched only when the user taps the button (saves cost), then stored.
+- If porRevisar is true: a visible note "Revisar título/autor" with buttons "Está bien"
+  (confirms) and "Editar". Saving the edit form also clears it.
+- Buttons: Editar (title, author, bookshelf), Eliminar (with confirmation).
+
+### 6.3 Libreros
+- List of bookshelves with the number of books in each, plus "Todos" at the top.
+- Button "Nuevo librero".
+- Tapping a bookshelf shows its books (alphabetical by title), same row style as search.
+- Bookshelf options: "Cambiar nombre", "Eliminar librero".
+  - Empty bookshelf: delete after a yes/no confirmation.
+  - Bookshelf with books: a screen offers "Mover los libros a otro librero" (choose which)
+    or "Eliminar también los libros" (with confirmation), or Cancelar.
+- Button "Agregar libro a mano" (title, author, bookshelf). The bookshelf is preselected:
+  the one being viewed, otherwise the last one used. If there are no bookshelves yet, the
+  form asks to create one first. A new bookshelf can also be created from the form without
+  losing what was typed.
+- Adding a book that already exists (same normalized title + author) asks for confirmation:
+  "Ya tienes este libro (en Librero X). ¿Agregarlo de todas formas?"
+
+### 6.4 Escanear (round 2)
+1. Choose the bookshelf (required, preselect the last one used).
+2. Button "Tomar foto" (camera) and "Elegir foto" (photo library).
+   Use <input type="file" accept="image/*" capture="environment"> and a second input without capture.
+3. Show "Leyendo libros..." while the AI processes.
+4. Review list: every detected book as a row with a checkbox (checked by default),
+   editable title and author. Rows the AI is unsure about are highlighted and marked
+   "Revisar". Books that already exist in the library (normalized title + author match)
+   are marked "Ya lo tienes (en Librero X)" and unchecked by default.
+5. Button "Guardar N libros". Saves to the chosen bookshelf.
+- If there is no API key: show a message explaining photo reading needs a key in Ajustes,
+  and offer "Agregar a mano" instead.
+- If offline: say that reading photos needs internet.
+
+### 6.5 Ajustes
+- API key field (masked), buttons "Guardar" and "Borrar clave", short explanation that the
+  key stays only on this phone. (round 2)
+- "Respaldo": "Exportar" downloads a JSON file with all bookshelves and books
+  (NEVER includes the API key). "Importar" loads such a file (ask: replace all, or add). (round 4)
+- Number of books stored. App version.
+
+## 7. AI photo reading (Anthropic API)
+- Call the Anthropic Messages API directly from the browser with the user's key
+  (requires the header anthropic-dangerous-direct-browser-access: true).
+- Use a current Claude model with vision; check the Anthropic docs for the current model
+  name rather than guessing. Keep the model name in one constant.
+- Before sending: resize the photo in the browser (long edge about 1568 px, JPEG) to keep
+  cost and upload time low.
+- Prompt: read every book spine visible in the photo; return ONLY JSON, an array of
+  {titulo, autor, seguro: true/false, nota}. Rules: list each physical book once; include
+  books lying flat on top; if the title is unreadable but the author is readable, return
+  titulo "(título ilegible)"; if partly readable, give the best reading and seguro=false;
+  do not invent books from blurred edges; keep titles in the language printed on the spine.
+- Parse defensively (strip code fences, handle invalid JSON with a clear error message).
+- seguro=false -> porRevisar=true.
+- AI summary: separate call with title + author, asking for a short summary in Spanish
+  (3 to 5 sentences), and to say plainly if it does not know the book rather than invent one.
+- Show friendly Spanish errors for: invalid key, no credit, no internet, timeout.
+
+## 8. Book database summary
+- Free sources, no key: Open Library search API, and Google Books API as fallback.
+- Search by title + author, take the best match, store its description and the source name.
+- Many old Spanish editions will not be found: show "No se encontró resumen", no error.
+
+## 9. Look and feel
+- Large text (base 19 px), large tap targets (buttons at least 54 px tall), high contrast,
+  simple layout.
+- Calm, neutral colours defined as CSS variables at the top of `estilos.css`:
+  warm off-white background, near-black text, muted green accent.
+- Must look right on iPhone (safe areas, no zoom on input focus: inputs at least 16 px).
+
+## 10. Build order (one branch per round)
+1. Core: app shell, manifest, service worker, IndexedDB, Libreros (create/rename/delete),
+   add book by hand, Libro screen with reading status and notes, Buscar. (branch `ronda-1-base`)
+2. Escanear with AI photo reading and the review list, Ajustes with the API key.
+3. Summaries: database summary and AI summary.
+4. Respaldo (export/import), polish, testing on iPhone.
+5. Loading the main user's library (see open items).
+
+After each round: give the branch name, what changed, and what to test on the phone.
+
+## 11. Open items (ask when we get there)
+- How to load the main user's books: (A) photos sorted by bookshelf are sent and Claude
+  produces an import file, (B) they are scanned through the app, or both.
+- Adding other languages (later).
+
+## 12. Setup steps for the owner (remind when relevant)
+- [x] Create the public repo `mis-libros`.
+- [x] Protect `main` (classic branch protection: require a pull request, no approvals,
+      do not allow bypassing). Merges are done through a pull request on GitHub.
+- [ ] After the first merge: Settings > Pages > Deploy from branch: main (folder: / root).
+- [ ] Anthropic API key (needed from round 2): console.anthropic.com > Billing (add small
+      prepaid credit) > set a monthly spend limit > API Keys > Create Key ("mis-libros"),
+      copy it (shown once), paste it in the app under Ajustes.
+
+## 13. Technical decisions
+- Files: `index.html` (frame and tab bar), `estilos.css`, `textos.js`, `datos.js`
+  (IndexedDB), `app.js` (screens and logic), `sw.js` (service worker),
+  `manifest.webmanifest`, `iconos/` (`icono.svg` is the source drawing; PNGs at 180, 192, 512).
+- Navigation: each screen has its own address after "#" (`#/buscar`, `#/libreros`,
+  `#/librero/<id>`, `#/librero/<id>/renombrar`, `#/librero/<id>/eliminar`, `#/librero/nuevo`,
+  `#/libro/<id>`, `#/libro/<id>/editar`, `#/libro/nuevo`, `#/escanear`, `#/ajustes`).
+- Dialogs: yes/no questions use the phone's built-in dialog (`confirm`). Anything that
+  needs typing has its own full screen with large fields.
+- App version: the constant `VERSION` in `sw.js` is the single place. It must be increased
+  in every delivery so phones download the new files. Ajustes reads it from the cache name.
+  When a new version installs while the app is open, the app reloads itself (saving notes first).
+- IndexedDB database `mis-libros`, version 1, stores `libreros`, `libros` (index `libreroId`)
+  and `ajustes`. Ids are random UUIDs.
+- The last bookshelf used is remembered in localStorage (`ultimoLibrero`).
