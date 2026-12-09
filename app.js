@@ -413,7 +413,10 @@ async function pantallaLibro(id) {
 
     <h2 id="titulo-notas">${t('misNotas')}</h2>
     <textarea id="notas" rows="6" aria-labelledby="titulo-notas" placeholder="${t('notasAyuda')}">${esc(libro.notas)}</textarea>
-    <p class="estado-guardado" id="estado-notas" aria-live="polite"></p>
+    <div class="notas-pie">
+      <p class="estado-guardado" id="estado-notas" aria-live="polite"></p>
+      <button type="button" class="boton boton-chico" id="guardar-notas">${t('guardar')}</button>
+    </div>
 
     <div class="botones">
       <a class="boton" href="#/libro/${id}/editar">${t('editar')}</a>
@@ -549,22 +552,29 @@ async function pantallaLibro(id) {
   dibujarResumenes();
 
   // Notas: se guardan solas un momento después de dejar de escribir, y al salir de la caja o de la pantalla.
+  // El botón Guardar está para dar tranquilidad: guarda en ese momento, cierra el teclado y lo confirma.
   const notas = document.getElementById('notas');
   const estado = document.getElementById('estado-notas');
   let temporizador = null;
-  async function guardarNotas() {
+  async function guardarNotas(mensaje = 'guardado') {
     clearTimeout(temporizador);
     guardadoPendiente = null;
     await actualizar({ notas: notas.value });
-    estado.textContent = t('guardado');
+    estado.className = 'estado-guardado';
+    estado.textContent = t(mensaje);
   }
   notas.addEventListener('input', () => {
-    estado.textContent = '';
+    estado.className = 'estado-guardado sin-guardar';
+    estado.textContent = t('sinGuardar');
     guardadoPendiente = guardarNotas;
     clearTimeout(temporizador);
     temporizador = setTimeout(guardarNotas, 800);
   });
   notas.addEventListener('blur', () => { if (guardadoPendiente) guardarNotas(); });
+  document.getElementById('guardar-notas').addEventListener('click', async () => {
+    notas.blur();
+    await guardarNotas('notasGuardadas');
+  });
 
   document.getElementById('eliminar-libro').addEventListener('click', async () => {
     if (!confirm(t('confirmarEliminarLibro', { titulo: libro.titulo }))) return;
@@ -926,10 +936,17 @@ async function pantallaRevision() {
 
 // ---------------------------------------------------------------- Ajustes
 
-async function pantallaAjustes() {
-  const [libros, libreros, clave] = await Promise.all([leerTodos('libros'), leerTodos('libreros'), leerClaveIA()]);
+function fechaCorta(fechaISO) {
+  return new Date(fechaISO).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
-  // La versión es parte del nombre de la caché que crea sw.js ("mis-libros-0.2.0").
+async function pantallaAjustes(mensajeRespaldo = '') {
+  const [libros, libreros, clave, ajusteRespaldo] = await Promise.all([
+    leerTodos('libros'), leerTodos('libreros'), leerClaveIA(), leerUno('ajustes', 'ultimoRespaldo')
+  ]);
+  const ultimoRespaldo = ajusteRespaldo ? ajusteRespaldo.valor : '';
+
+  // La versión es parte del nombre de la caché que crea sw.js ("mis-libros-0.4.0").
   let version = '-';
   if ('caches' in window) {
     const nuestra = (await caches.keys()).filter(n => n.startsWith('mis-libros-')).pop();
@@ -956,8 +973,16 @@ async function pantallaAjustes() {
       })}</p>
       <p class="ayuda">${t('datosEnTelefono')}</p>
     </section>
-    <section class="tarjeta">
-      <p class="ayuda">${t('ajustesProximamente')}</p>
+    <section class="tarjeta" id="respaldo">
+      <h2>${t('respaldoTitulo')}</h2>
+      <p class="ayuda">${t('respaldoExplicacion')}</p>
+      <p>${ultimoRespaldo ? t('ultimoRespaldo', { fecha: fechaCorta(ultimoRespaldo) }) : t('sinRespaldo')}</p>
+      <div id="respaldo-caja">
+        <p id="estado-respaldo" class="estado-clave" role="status"></p>
+        <button type="button" class="boton boton-principal" id="exportar">${t('exportar')}</button>
+        <label class="boton">${t('importar')}
+          <input type="file" accept=".json,application/json" class="oculto" id="importar"></label>
+      </div>
     </section>
     <p class="version">${t('version', { version: esc(version) })}</p>`;
 
@@ -1004,6 +1029,146 @@ async function pantallaAjustes() {
       nuevoEstado.textContent = t('claveBorrada');
     });
   }
+
+  // ---------- Respaldo: exportar ----------
+  const estadoRespaldo = document.getElementById('estado-respaldo');
+  if (mensajeRespaldo) {
+    estadoRespaldo.className = 'estado-clave correcto';
+    estadoRespaldo.textContent = mensajeRespaldo;
+  }
+
+  // El archivo se prepara ya, porque el iPhone solo abre "Compartir" si se llama en cuanto se toca el botón.
+  const ahora = new Date();
+  const nombreArchivo = 'mis-libros-respaldo-' + ahora.toISOString().slice(0, 10) + '.json';
+  const contenido = JSON.stringify({ app: 'mis-libros', formato: 1, version, fecha: ahora.toISOString(), libreros, libros }, null, 1);
+  const archivo = new File([contenido], nombreArchivo, { type: 'application/json' });
+
+  document.getElementById('exportar').addEventListener('click', async () => {
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+        await navigator.share({ files: [archivo], title: nombreArchivo });
+      } else {
+        // Computadoras y navegadores sin "Compartir": se descarga el archivo.
+        const enlace = document.createElement('a');
+        enlace.href = URL.createObjectURL(archivo);
+        enlace.download = nombreArchivo;
+        enlace.click();
+        setTimeout(() => URL.revokeObjectURL(enlace.href), 10000);
+      }
+    } catch (error) {
+      if (error.name === 'AbortError') return; // el usuario cerró "Compartir" sin elegir nada
+      console.error(error);
+      estadoRespaldo.className = 'estado-clave error';
+      estadoRespaldo.textContent = t('errorExportar');
+      return;
+    }
+    await guardar('ajustes', { clave: 'ultimoRespaldo', valor: ahora.toISOString() });
+    await pantallaAjustes(t('respaldoListo'));
+  });
+
+  // ---------- Respaldo: importar ----------
+  document.getElementById('importar').addEventListener('change', async evento => {
+    const elegido = evento.target.files[0];
+    if (!elegido) return;
+    let datos;
+    try {
+      datos = JSON.parse(await elegido.text());
+      if (datos.app !== 'mis-libros' || !Array.isArray(datos.libreros) || !Array.isArray(datos.libros)) throw new Error('formato');
+    } catch (error) {
+      estadoRespaldo.className = 'estado-clave error';
+      estadoRespaldo.textContent = t('errorImportarArchivo');
+      evento.target.value = '';
+      return;
+    }
+
+    // Completa cada librero y libro con valores por defecto y descarta los que no sirven.
+    const librerosImportados = datos.libreros
+      .filter(l => l && l.id && limpiar(String(l.nombre || '')))
+      .map(l => ({ id: String(l.id), nombre: limpiar(String(l.nombre)), fechaCreacion: l.fechaCreacion || ahora.toISOString() }));
+    const idsLibreros = new Set(librerosImportados.map(l => l.id));
+    const lecturas = ['no_leido', 'leido_recuerdo', 'leido_no_recuerdo'];
+    const librosImportados = datos.libros
+      .filter(l => l && l.id && limpiar(String(l.titulo || '')) && idsLibreros.has(String(l.libreroId)))
+      .map(l => ({
+        id: String(l.id),
+        titulo: limpiar(String(l.titulo)),
+        autor: limpiar(String(l.autor || '')),
+        libreroId: String(l.libreroId),
+        lectura: lecturas.includes(l.lectura) ? l.lectura : 'no_leido',
+        notas: String(l.notas || ''),
+        porRevisar: l.porRevisar === true,
+        resumenBD: String(l.resumenBD || ''),
+        resumenBDFuente: String(l.resumenBDFuente || ''),
+        resumenBDDescartados: Array.isArray(l.resumenBDDescartados) ? l.resumenBDDescartados.map(String) : [],
+        resumenIA: String(l.resumenIA || ''),
+        fechaAlta: l.fechaAlta || ahora.toISOString(),
+        fechaModificacion: l.fechaModificacion || ahora.toISOString()
+      }));
+
+    // Preguntar qué hacer con el respaldo.
+    const caja = document.getElementById('respaldo-caja');
+    caja.innerHTML = `
+      <div class="aviso">
+        <p><strong>${t('respaldoElegido', {
+          fecha: datos.fecha ? fechaCorta(datos.fecha) : '?',
+          libros: cuantosLibros(librosImportados.length),
+          libreros: librerosImportados.length === 1 ? t('unLibrero') : t('variosLibreros', { n: librerosImportados.length })
+        })}</strong></p>
+        <p>${t('queHacerRespaldo')}</p>
+      </div>
+      <button type="button" class="boton boton-principal" id="importar-agregar">${t('importarAgregar')}</button>
+      <p class="ayuda espacio-arriba">${t('importarAgregarAyuda')}</p>
+      <button type="button" class="boton boton-peligro" id="importar-reemplazar">${t('importarReemplazar')}</button>
+      <p class="ayuda espacio-arriba">${t('importarReemplazarAyuda')}</p>
+      <button type="button" class="boton" id="importar-cancelar">${t('cancelar')}</button>`;
+    document.getElementById('importar-cancelar').addEventListener('click', () => pantallaAjustes());
+
+    document.getElementById('importar-reemplazar').addEventListener('click', async () => {
+      if (!confirm(t('confirmarReemplazar', { libros: cuantosLibros(libros.length) }))) return;
+      await reemplazarTodo(librerosImportados, librosImportados);
+      localStorage.removeItem('ultimoLibrero');
+      await pantallaAjustes(t('importadoReemplazar', {
+        libros: cuantosLibros(librosImportados.length),
+        libreros: librerosImportados.length === 1 ? t('unLibrero') : t('variosLibreros', { n: librerosImportados.length })
+      }));
+    });
+
+    document.getElementById('importar-agregar').addEventListener('click', async () => {
+      // Libreros: el mismo id o el mismo nombre ya existe -> se usa el del teléfono. Si no, se crea.
+      const destino = {};             // id del librero en el archivo -> id del librero en el teléfono
+      const librerosNuevos = [];
+      librerosImportados.forEach(importado => {
+        const existente = libreros.find(l => l.id === importado.id)
+          || libreros.find(l => normalizar(l.nombre) === normalizar(importado.nombre))
+          || librerosNuevos.find(l => normalizar(l.nombre) === normalizar(importado.nombre));
+        if (existente) destino[importado.id] = existente.id;
+        else { librerosNuevos.push(importado); destino[importado.id] = importado.id; }
+      });
+
+      // Libros: se salta el que ya está (mismo id, o mismo título y autor en ese librero). Nada se cambia.
+      const idsExistentes = new Set(libros.map(l => l.id));
+      const yaEnLibrero = new Set(libros.map(l => l.libreroId + '|' + normalizar(l.titulo) + '|' + normalizar(l.autor)));
+      const librosNuevos = [];
+      let saltados = 0;
+      librosImportados.forEach(importado => {
+        const libro = { ...importado, libreroId: destino[importado.libreroId] };
+        const llave = libro.libreroId + '|' + normalizar(libro.titulo) + '|' + normalizar(libro.autor);
+        if (idsExistentes.has(libro.id) || yaEnLibrero.has(llave)) { saltados++; return; }
+        yaEnLibrero.add(llave);
+        idsExistentes.add(libro.id);
+        librosNuevos.push(libro);
+      });
+
+      await guardarVarios('libreros', librerosNuevos);
+      await guardarVarios('libros', librosNuevos);
+      let mensaje = t('importadoAgregar', {
+        libros: cuantosLibros(librosNuevos.length),
+        libreros: librerosNuevos.length === 1 ? t('unLibrero') : t('variosLibreros', { n: librerosNuevos.length })
+      });
+      if (saltados) mensaje += ' ' + (saltados === 1 ? t('unoYaEstaba') : t('variosYaEstaban', { n: saltados }));
+      await pantallaAjustes(mensaje);
+    });
+  });
 }
 
 // ---------------------------------------------------------------- Inicio

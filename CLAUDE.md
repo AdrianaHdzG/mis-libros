@@ -105,7 +105,11 @@ Buscar is the home screen.
 - Reading status: three large buttons, one selected at a time:
   No leído / Leído y lo recuerdo / Leído pero no lo recuerdo. Saves immediately.
 - "Mis notas": large text box, saves automatically (shortly after typing stops, when leaving
-  the box, when leaving the screen and when the app goes to the background).
+  the box, when leaving the screen and when the app goes to the background). Under it:
+  a status ("Sin guardar…" while typing, "✓ Guardado" after the automatic save) and a
+  "Guardar" button that saves at once, closes the keyboard and shows "✓ Notas guardadas"
+  (for reassurance; the automatic save means nothing is lost if it is not tapped).
+- Summaries are read-only. "Mis notas" is the only place for the user's own text.
 - "De qué trata", placed right after the reading status and before "Mis notas":
   - Summary from the book database, with its source shown and a small link
     "No es este libro" (removes it; the next search skips it).
@@ -161,8 +165,20 @@ Buscar is the home screen.
   key stays only on this phone. On "Guardar" the key is checked with a free call
   (GET /v1/models). An invalid key is not saved. If it cannot be checked (no internet,
   service busy) it is saved anyway with a note.
-- "Respaldo": "Exportar" downloads a JSON file with all bookshelves and books
-  (NEVER includes the API key). "Importar" loads such a file (ask: replace all, or add). (round 4)
+- "Respaldo":
+  - "Exportar" makes `mis-libros-respaldo-AAAA-MM-DD.json` with
+    `{app: "mis-libros", formato: 1, version, fecha, libreros, libros}` (NEVER the API key) and
+    opens the iPhone share sheet (Guardar en Archivos, AirDrop...). Where sharing files is not
+    available (computers) it downloads the file. The file is prepared when Ajustes opens,
+    because iOS only opens the share sheet right after a tap.
+  - Shows "Último respaldo: <fecha>" (stored in `ajustes` as `ultimoRespaldo`).
+  - "Importar" checks the file is a Mis Libros backup, shows its date and counts, and asks:
+    - "Agregar lo que falta": bookshelves matched by id, then by name (ignoring accents and
+      case); others are created. A book is skipped if a book with the same id exists, or one
+      with the same title and author in the target bookshelf. Nothing existing is changed.
+    - "Reemplazar todo": after a confirmation, deletes all bookshelves and books and loads the
+      file, in one transaction (all or nothing).
+    - Then a summary, e.g. "Listo: se agregaron 120 libros y 3 libreros. 5 libros ya estaban."
 - Number of books stored. App version.
 
 ## 7. AI photo reading (Anthropic API)
@@ -213,8 +229,8 @@ Buscar is the home screen.
    add book by hand, Libro screen with reading status and notes, Buscar. (branch `ronda-1-base`, merged)
 2. Escanear with AI photo reading and the review list, Ajustes with the API key.
    (branch `ronda-2-escanear`, merged)
-3. Summaries: database summary and AI summary. (branch `ronda-3-resumenes`)
-4. Respaldo (export/import), polish, testing on iPhone.
+3. Summaries: database summary and AI summary. (branch `ronda-3-resumenes`, merged)
+4. Respaldo (export/import), polish, testing on iPhone. (branch `ronda-4-respaldo`)
 5. Loading the main user's library (see open items).
 
 After each round: give the branch name, what changed, and what to test on the phone.
