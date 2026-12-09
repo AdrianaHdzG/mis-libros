@@ -3,6 +3,7 @@
  * - reducirFoto(): achica la foto en el teléfono antes de enviarla (menos costo y menos espera).
  * - comprobarClave(): revisa que la clave funcione (no cuesta nada).
  * - leerLibrosDeFoto(): envía la foto y recibe la lista de libros que se ven en ella.
+ * - resumirConIA(): pide un resumen corto en español de un libro.
  * Las llamadas van directo del teléfono a Anthropic con la clave del usuario; no hay servidor propio.
  * Si algo falla se lanza un ErrorIA con un "codigo" (sin_internet, tiempo, clave, credito, limite,
  * ocupado, rechazo, respuesta). app.js muestra el texto de cada código desde textos.js.
@@ -170,4 +171,51 @@ async function leerLibrosDeFoto(clave, fotoBase64) {
       nota: String(l.nota ?? '').trim()
     }))
     .filter(l => l.titulo || l.autor);
+}
+
+const INSTRUCCIONES_RESUMEN = `Libro: «{titulo}», de {autor}.
+
+Escribe en español de México un resumen corto, de 3 a 5 oraciones, de qué trata este libro, para alguien que está decidiendo si quiere leerlo. No reveles el final.
+
+Si no conoces este libro con seguridad, no inventes nada: responde conoce = false y deja el resumen vacío. Si hay varios libros con ese título, usa el autor para saber cuál es; si aun así no estás seguro, responde conoce = false.`;
+
+const ESQUEMA_RESUMEN = {
+  type: 'object',
+  properties: {
+    conoce: { type: 'boolean' },
+    resumen: { type: 'string' }
+  },
+  required: ['conoce', 'resumen'],
+  additionalProperties: false
+};
+
+// Pide a la IA un resumen corto en español. Devuelve el texto, o '' si la IA no conoce el libro.
+async function resumirConIA(clave, titulo, autor) {
+  const datos = await peticionIA('/messages', {
+    method: 'POST',
+    headers: { ...encabezadosIA(clave), 'anthropic-beta': 'server-side-fallback-2026-07-01' },
+    body: JSON.stringify({
+      model: MODELO_IA,
+      max_tokens: 4000,
+      fallbacks: 'default',
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA_RESUMEN } },
+      messages: [{
+        role: 'user',
+        content: INSTRUCCIONES_RESUMEN
+          .replace('{titulo}', () => titulo)
+          .replace('{autor}', () => autor || 'autor desconocido')
+      }]
+    })
+  });
+
+  if (datos.stop_reason === 'refusal') throw new ErrorIA('rechazo');
+  const bloque = (datos.content || []).find(b => b.type === 'text');
+  if (!bloque) throw new ErrorIA('respuesta', 'sin texto');
+  let resultado;
+  try {
+    resultado = JSON.parse(bloque.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+  } catch (error) {
+    throw new ErrorIA('respuesta', 'JSON no válido');
+  }
+  return resultado.conoce === true ? String(resultado.resumen || '').trim() : '';
 }

@@ -407,6 +407,10 @@ async function pantallaLibro(id) {
           ${t('lectura_' + valor)}</button>`).join('')}
     </div>
 
+    <h2>${t('deQueTrata')}</h2>
+    <div id="resumen-bd"></div>
+    <div id="resumen-ia"></div>
+
     <h2 id="titulo-notas">${t('misNotas')}</h2>
     <textarea id="notas" rows="6" aria-labelledby="titulo-notas" placeholder="${t('notasAyuda')}">${esc(libro.notas)}</textarea>
     <p class="estado-guardado" id="estado-notas" aria-live="polite"></p>
@@ -436,6 +440,113 @@ async function pantallaLibro(id) {
       document.getElementById('aviso-revisar').remove();
     });
   }
+
+  // De qué trata: resumen de la base de datos y resumen con IA. Solo se buscan al tocar el botón.
+  // estadoBD / estadoIA: '' normal, 'cargando', o el texto de un aviso para mostrar.
+  let estadoBD = '';
+  let estadoIA = '';
+
+  function parrafos(texto) {
+    return texto.split(/\n+/).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
+  }
+
+  function dibujarResumenes() {
+    const cajaBD = document.getElementById('resumen-bd');
+    const cajaIA = document.getElementById('resumen-ia');
+    if (!cajaBD) return; // ya se salió de la pantalla
+
+    if (estadoBD === 'cargando') {
+      cajaBD.innerHTML = `<p class="ayuda" role="status">${t('buscandoResumen')}</p>`;
+    } else if (libro.resumenBD) {
+      cajaBD.innerHTML = `
+        <div class="resumen">
+          ${parrafos(libro.resumenBD)}
+          <p class="fuente">${t('fuenteResumen', { fuente: esc(libro.resumenBDFuente) })}</p>
+          <button type="button" class="enlace" id="no-es-este">${t('noEsEsteLibro')}</button>
+        </div>`;
+    } else {
+      const noEncontrado = libro.resumenBDFuente === 'no_encontrado';
+      cajaBD.innerHTML = `
+        ${estadoBD ? `<p class="aviso-corto" role="alert">${estadoBD}</p>` : ''}
+        ${noEncontrado ? `<p class="ayuda">${t('noSeEncontroResumen')}</p>
+          <button type="button" class="enlace" id="buscar-resumen">${t('buscarDeNuevo')}</button>`
+        : `<button type="button" class="boton" id="buscar-resumen">${t('buscarResumen')}</button>`}`;
+    }
+
+    if (estadoIA === 'cargando') {
+      cajaIA.innerHTML = `<p class="ayuda" role="status">${t('pidiendoResumen')}</p>`;
+    } else if (libro.resumenIA) {
+      cajaIA.innerHTML = `
+        <div class="resumen resumen-ia">
+          <p class="etiqueta-ia">${t('etiquetaResumenIA')}</p>
+          ${parrafos(libro.resumenIA)}
+        </div>`;
+    } else {
+      cajaIA.innerHTML = `
+        ${estadoIA ? `<p class="aviso-corto" role="alert">${estadoIA}</p>` : ''}
+        <button type="button" class="boton" id="resumen-con-ia">${t('resumenConIA')}</button>`;
+    }
+
+    const botonBuscar = document.getElementById('buscar-resumen');
+    if (botonBuscar) botonBuscar.addEventListener('click', buscarResumen);
+    const botonNoEs = document.getElementById('no-es-este');
+    if (botonNoEs) botonNoEs.addEventListener('click', noEsEsteLibro);
+    const botonIA = document.getElementById('resumen-con-ia');
+    if (botonIA) botonIA.addEventListener('click', pedirResumenIA);
+  }
+
+  async function guardarEnLibro(cambios) {
+    Object.assign(libro, cambios);
+    await actualizar(cambios);
+  }
+
+  async function buscarResumen() {
+    estadoBD = 'cargando';
+    dibujarResumenes();
+    try {
+      const encontrado = await buscarResumenBD(libro.titulo, libro.autor, libro.resumenBDDescartados || []);
+      estadoBD = '';
+      await guardarEnLibro(encontrado
+        ? { resumenBD: encontrado.texto, resumenBDFuente: encontrado.fuente }
+        : { resumenBD: '', resumenBDFuente: 'no_encontrado' });
+    } catch (error) {
+      estadoBD = t('errorBD_' + (error.codigo || 'sin_respuesta'));
+    }
+    dibujarResumenes();
+  }
+
+  async function noEsEsteLibro() {
+    if (!confirm(t('confirmarNoEsEsteLibro'))) return;
+    const descartados = (libro.resumenBDDescartados || []).concat(libro.resumenBD.slice(0, 80));
+    await guardarEnLibro({ resumenBD: '', resumenBDFuente: '', resumenBDDescartados: descartados });
+    dibujarResumenes();
+  }
+
+  async function pedirResumenIA() {
+    const clave = await leerClaveIA();
+    if (!clave) {
+      estadoIA = `${t('resumenSinClave')} <a href="#/ajustes">${t('irAAjustes')}</a>`;
+      return dibujarResumenes();
+    }
+    if (!navigator.onLine) {
+      estadoIA = t('errorIA_sin_internet');
+      return dibujarResumenes();
+    }
+    if (!confirm(t('confirmarResumenIA'))) return;
+    estadoIA = 'cargando';
+    dibujarResumenes();
+    try {
+      const texto = await resumirConIA(clave, libro.titulo, libro.autor);
+      estadoIA = texto ? '' : t('iaNoConoce');
+      if (texto) await guardarEnLibro({ resumenIA: texto });
+    } catch (error) {
+      console.error(error);
+      estadoIA = t('errorIA_' + (error.codigo || 'respuesta'));
+    }
+    dibujarResumenes();
+  }
+
+  dibujarResumenes();
 
   // Notas: se guardan solas un momento después de dejar de escribir, y al salir de la caja o de la pantalla.
   const notas = document.getElementById('notas');
@@ -540,8 +651,10 @@ async function pantallaFormLibro(id, params) {
     const ahora = new Date().toISOString();
 
     if (libro) {
-      // Al editar, se da por revisado.
-      await guardar('libros', { ...libro, titulo, autor, libreroId, porRevisar: false, fechaModificacion: ahora });
+      // Al editar, se da por revisado. Si cambió el título o el autor, los resúmenes viejos ya no sirven.
+      const cambioLibro = normalizar(titulo) !== normalizar(libro.titulo) || normalizar(autor) !== normalizar(libro.autor);
+      const sinResumenes = cambioLibro ? { resumenBD: '', resumenBDFuente: '', resumenIA: '', resumenBDDescartados: [] } : {};
+      await guardar('libros', { ...libro, titulo, autor, libreroId, porRevisar: false, ...sinResumenes, fechaModificacion: ahora });
       return volver(anterior);
     }
 

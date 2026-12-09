@@ -89,6 +89,24 @@ const TEXTOS = {
     notasAyuda: 'Escribe aquí lo que quieras recordar de este libro.',
     confirmarEliminarLibro: '¿Eliminar «{titulo}»? No se puede deshacer.',
 
+    // De qué trata (resúmenes)
+    deQueTrata: 'De qué trata',
+    buscarResumen: 'Buscar resumen',
+    buscandoResumen: 'Buscando resumen...',
+    noSeEncontroResumen: 'No se encontró resumen.',
+    buscarDeNuevo: 'Buscar de nuevo',
+    fuenteResumen: 'Fuente: {fuente}',
+    noEsEsteLibro: 'No es este libro',
+    confirmarNoEsEsteLibro: '¿Quitar este resumen? Al buscar de nuevo no volverá a aparecer.',
+    errorBD_sin_internet: 'Para buscar el resumen se necesita internet.',
+    errorBD_sin_respuesta: 'No se pudo buscar ahora. Intenta más tarde.',
+    resumenConIA: 'Resumen con IA',
+    confirmarResumenIA: '¿Pedir un resumen a la IA? Usa un poco del crédito de tu cuenta de Anthropic.',
+    pidiendoResumen: 'Pidiendo resumen a la IA...',
+    etiquetaResumenIA: 'Resumen generado por IA (puede contener errores)',
+    iaNoConoce: 'La IA no conoce este libro.',
+    resumenSinClave: 'Para pedir un resumen a la IA se necesita una clave. Puedes ponerla en Ajustes.',
+
     // Formulario de libro
     agregarLibro: 'Agregar libro',
     editarLibro: 'Editar libro',
