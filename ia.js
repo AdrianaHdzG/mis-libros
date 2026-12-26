@@ -4,7 +4,7 @@
  *   app.js también la usa para guardar la foto de referencia de cada librero.
  * - comprobarClave(): revisa que la clave funcione (no cuesta nada).
  * - leerLibrosDeFoto(): envía la foto y recibe la lista de libros que se ven en ella.
- * - resumirConIA(): pide un resumen corto en español de un libro.
+ * - resumirConIA(): pide un resumen corto de un libro, en el idioma de la app.
  * Las llamadas van directo del teléfono a Anthropic con la clave del usuario; no hay servidor propio.
  * Si algo falla se lanza un ErrorIA con un "codigo" (sin_internet, tiempo, clave, credito, limite,
  * ocupado, rechazo, respuesta). app.js muestra el texto de cada código desde textos.js.
@@ -95,11 +95,11 @@ Reglas:
 - Escribe el título y el autor tal como están impresos, en el idioma del lomo. No los traduzcas.
 - Usa mayúsculas y minúsculas normales aunque el lomo esté todo en mayúsculas (por ejemplo "Pedro Páramo", no "PEDRO PÁRAMO").
 - Si no se ve el autor, deja "autor" vacío.
-- Si el título no se puede leer pero el autor sí, usa "(título ilegible)" como título y seguro = false.
+- Si el título no se puede leer pero el autor sí, usa "{ilegible}" como título y seguro = false.
 - Si solo se lee una parte, da tu mejor lectura y seguro = false.
 - seguro = true solo si leíste el título con claridad.
 - No inventes libros a partir de bordes borrosos o cortados que no se pueden leer.
-- "nota": vacía, o una explicación muy corta en español de lo que no estaba claro.
+- "nota": vacía, o una explicación muy corta en {idioma} de lo que no estaba claro.
 - Si no hay libros que se puedan leer, devuelve la lista vacía.`;
 
 // Forma exacta de la respuesta que pedimos a la IA.
@@ -126,7 +126,9 @@ const ESQUEMA_FOTO = {
 };
 
 // Envía la foto (base64 JPEG) y devuelve [{titulo, autor, seguro, nota}, ...].
-async function leerLibrosDeFoto(clave, fotoBase64) {
+// "ilegible" es el título que se usa si no se puede leer; "idioma" es el idioma de las notas
+// (los dos vienen de textos.js, según el idioma de la app).
+async function leerLibrosDeFoto(clave, fotoBase64, ilegible, idioma) {
   const datos = await peticionIA('/messages', {
     method: 'POST',
     headers: {
@@ -143,7 +145,7 @@ async function leerLibrosDeFoto(clave, fotoBase64) {
         role: 'user',
         content: [
           { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: fotoBase64 } },
-          { type: 'text', text: INSTRUCCIONES_FOTO }
+          { type: 'text', text: INSTRUCCIONES_FOTO.replace('{ilegible}', () => ilegible).replace('{idioma}', () => idioma) }
         ]
       }]
     })
@@ -177,7 +179,7 @@ async function leerLibrosDeFoto(clave, fotoBase64) {
 
 const INSTRUCCIONES_RESUMEN = `Libro: «{titulo}», de {autor}.
 
-Escribe en español de México un resumen corto, de 3 a 5 oraciones, de qué trata este libro, para alguien que está decidiendo si quiere leerlo. No reveles el final.
+Escribe en {idioma} un resumen corto, de 3 a 5 oraciones, de qué trata este libro, para alguien que está decidiendo si quiere leerlo. No reveles el final.
 
 Si no conoces este libro con seguridad, no inventes nada: responde conoce = false y deja el resumen vacío. Si hay varios libros con ese título, usa el autor para saber cuál es; si aun así no estás seguro, responde conoce = false.`;
 
@@ -191,8 +193,9 @@ const ESQUEMA_RESUMEN = {
   additionalProperties: false
 };
 
-// Pide a la IA un resumen corto en español. Devuelve el texto, o '' si la IA no conoce el libro.
-async function resumirConIA(clave, titulo, autor) {
+// Pide a la IA un resumen corto en el idioma de la app ("idioma" viene de textos.js).
+// Devuelve el texto, o '' si la IA no conoce el libro.
+async function resumirConIA(clave, titulo, autor, idioma) {
   const datos = await peticionIA('/messages', {
     method: 'POST',
     headers: { ...encabezadosIA(clave), 'anthropic-beta': 'server-side-fallback-2026-07-01' },
@@ -206,6 +209,7 @@ async function resumirConIA(clave, titulo, autor) {
         content: INSTRUCCIONES_RESUMEN
           .replace('{titulo}', () => titulo)
           .replace('{autor}', () => autor || 'autor desconocido')
+          .replace('{idioma}', () => idioma)
       }]
     })
   });
