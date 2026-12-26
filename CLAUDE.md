@@ -59,6 +59,14 @@ It may later be shared with family or made public, so it must not contain anythi
 ### Librero (bookshelf), one level only
 - id
 - nombre (e.g. "Estudio", "Sala", "Recámara"). Names are unique (ignoring accents and case).
+- repisas: number of compartments (1 to 99), or null until the user sets it. Compartments are
+  numbered 1, 2, 3... per bookshelf.
+- Reference photo (optional): a photo of the whole bookshelf with the compartment numbers drawn
+  by hand. Resized in the browser (long edge 1600 px, JPEG quality 0.8) and stored in its own
+  IndexedDB store `fotos` as `{libreroId, foto (data URL), fecha}`, not inside the bookshelf
+  record, so lists do not load the photos.
+- Lowering `repisas` asks first ("N libros están en repisas que ya no existirán...") and puts the
+  books of compartments that no longer exist in "Sin repisa".
 - fechaCreacion
 The app starts EMPTY (no preset bookshelves). The user creates them.
 "Todos" is NOT a bookshelf: it is the view showing every book.
@@ -68,6 +76,12 @@ The app starts EMPTY (no preset bookshelves). The user creates them.
 - titulo
 - autor (may be empty)
 - libreroId
+- repisa: compartment number, or null ("Sin repisa")
+- fuera: null when the book is in its place. When it is out of the bookshelf:
+  `{tipo, detalle, fecha}` with tipo "leyendo" ("Lo estoy leyendo"), "prestado" ("Lo presté")
+  or "otro" ("En otro lugar"); detalle is the person (prestado) or the place (otro), optional,
+  none for leyendo; a leading "a " is removed from the person ("a Juan" -> "Juan"); fecha is
+  set automatically. The book keeps libreroId and repisa while it is out.
 - lectura: one of
     "no_leido"        -> label "No leído"
     "leido_recuerdo"  -> label "Leído y lo recuerdo"
@@ -96,14 +110,27 @@ Buscar is the home screen.
 - Search ignores accents, upper/lower case, punctuation and extra spaces
   ("pedro paramo" finds "Pedro Páramo"). Partial words match. Every typed word must appear
   in the title or author, in any order ("paramo rulfo" works).
-- Results list: title (large), author, bookshelf name, and a small reading-status badge.
+- Results list: title (large), author, bookshelf and compartment ("Estudio, repisa 5" or
+  "Estudio, sin repisa"), and a small reading-status badge. Books that are out also show a
+  badge in the "fuera" colour: "Prestado a Juan", "Lo estás leyendo", "En: mesa de noche".
 - If no results: a clear message "No lo tienes" plus a button "Agregar a mano"
   (the form opens with the searched text as title).
 - Tapping a result opens the Libro screen.
 - The last search text is kept when coming back to Buscar.
 
 ### 6.2 Libro (book detail)
-- Title, author, bookshelf ("Está en: Librero Hombres").
+- Title, author, then a large place card at the top:
+  - In its place: "Está en: Librero Estudio, repisa 5". Tapping it opens the bookshelf's
+    reference photo with "Busca la repisa 5" (or the bookshelf, if it has no photo).
+    Buttons "Mover" and "Lo saqué del librero".
+  - Out: in a distinct colour (blue), "Fuera del librero: lo presté a Juan, desde el 26 dic 2026",
+    smaller "Su lugar: Librero Estudio, repisa 5", and button "Ya lo regresé" (clears fuera).
+    If it was "Lo estoy leyendo" and not already marked read, it asks "¿Lo terminaste de leer?";
+    yes sets lectura to "leido_recuerdo".
+- Mover: a screen with two lists (bookshelf, then its compartments) and one Guardar button, no
+  extra question. Changing the bookshelf resets the compartment to "Sin repisa".
+- Lo saqué del librero: three large options; "Lo presté" shows "¿A quién?" and "En otro lugar"
+  shows "¿Dónde está?" (both optional); "Lo estoy leyendo" asks nothing more.
 - Reading status: three large buttons, one selected at a time:
   No leído / Leído y lo recuerdo / Leído pero no lo recuerdo. Saves immediately.
 - "Mis notas": large text box, saves automatically (shortly after typing stops, when leaving
@@ -125,34 +152,51 @@ Buscar is the home screen.
   - Both summaries are fetched only when the user taps the button (saves cost), then stored.
 - If porRevisar is true: a visible note "Revisar título/autor" with buttons "Está bien"
   (confirms) and "Editar". Saving the edit form also clears it.
-- Buttons: Editar (title, author, bookshelf), Eliminar (with confirmation).
+- Buttons: Editar (title, author, bookshelf, compartment), Eliminar (with confirmation).
 
 ### 6.3 Libreros
-- List of bookshelves with the number of books in each, plus "Todos" at the top.
+- List of bookshelves with the number of books in each, plus "Todos" and "Fuera del librero"
+  (count) at the top. "Fuera del librero" lists every book that is out, oldest first, with the
+  badge, "desde el <fecha>" and "Su lugar: Estudio, repisa 5".
 - Button "Nuevo librero".
-- Tapping a bookshelf shows its books (alphabetical by title), same row style as search.
-- Bookshelf options: "Cambiar nombre", "Eliminar librero".
+- Tapping a bookshelf shows its books grouped by compartment ("Repisa 1", "Repisa 2"...),
+  alphabetical inside each group. Only compartments that have books are shown, then
+  "Sin repisa" at the end with a button "Asignar repisa". Books that are out stay in their group
+  with their badge. If the bookshelf has a photo, a button "Ver foto del librero" opens it.
+  "Todos" stays one alphabetical list.
+- Reference photo screen: full screen, dark, without the tab bar; pinch to zoom, drag to move,
+  double tap to zoom in or back out; big "Cerrar" button.
+- Asignar repisa: the books without a compartment with checkboxes, one compartment list and the
+  button "Poner N libros en la repisa". After saving it stays on the screen with the remaining
+  books, so the next compartment can be done right away. If the bookshelf has no number of
+  compartments yet, it asks to set one first.
+- Bookshelf options: "Editar librero" (name, "Número de repisas" and "Foto del librero" with
+  Tomar foto / Elegir foto / Quitar foto), "Eliminar librero".
   - Empty bookshelf: delete after a yes/no confirmation.
   - Bookshelf with books: a screen offers "Mover los libros a otro librero" (choose which)
-    or "Eliminar también los libros" (with confirmation), or Cancelar.
-- Button "Agregar libro a mano" (title, author, bookshelf). The bookshelf is preselected:
+    or "Eliminar también los libros" (with confirmation), or Cancelar. Moved books get
+    "Sin repisa" (compartment numbers belong to each bookshelf). The photo is deleted too.
+- Button "Agregar libro a mano" (title, author, bookshelf, compartment). The bookshelf is preselected:
   the one being viewed, otherwise the last one used. If there are no bookshelves yet, the
   form asks to create one first. A new bookshelf can also be created from the form without
   losing what was typed.
 - Adding a book that already exists (same normalized title + author) asks for confirmation:
-  "Ya tienes este libro (en Librero X). ¿Agregarlo de todas formas?"
+  "Ya tienes este libro (Librero X, repisa N). ¿Agregarlo de todas formas?"
 
 ### 6.4 Escanear
-1. Choose the bookshelf (required, preselect the last one used).
+1. Choose the bookshelf (required) and the compartment (list from the bookshelf's `repisas`,
+   plus "Sin repisa"). Preselect the last ones used (`ultimoLibrero`, `ultimaRepisa` in
+   localStorage; the compartment only if it belongs to that bookshelf).
 2. Button "Tomar foto" (camera) and "Elegir foto" (photo library).
    Use <input type="file" accept="image/*" capture="environment"> and a second input without capture.
 3. Show "Leyendo libros..." while the AI processes.
 4. Review list: every detected book as a row with a checkbox (checked by default),
    editable title and author. Rows the AI is unsure about are highlighted and marked
    "Revisar". Books that already exist in the library (normalized title + author match)
-   are marked "Ya lo tienes (en Librero X)" and unchecked by default.
-5. Button "Guardar N libros". Saves to the chosen bookshelf. Then "Escanear otra foto"
-   (same bookshelf preselected) or "Ver librero".
+   are marked "Ya lo tienes (Estudio, repisa 3)" and unchecked by default.
+5. Button "Guardar N libros". Saves to the chosen bookshelf and compartment. Then
+   "Siguiente repisa (6)" (same bookshelf, next compartment preselected, not shown after the
+   last compartment or for "Sin repisa"), "Escanear otra foto" (same compartment) or "Ver librero".
 - One photo at a time (decided; several at once may come later).
 - The photo is shown above the review list so titles can be checked against it.
 - The review list is kept in memory while the app is open, so switching tabs does not lose it.
@@ -169,7 +213,8 @@ Buscar is the home screen.
   service busy) it is saved anyway with a note.
 - "Respaldo":
   - "Exportar" makes `mis-libros-respaldo-AAAA-MM-DD.json` with
-    `{app: "mis-libros", formato: 1, version, fecha, libreros, libros}` (NEVER the API key) and
+    `{app: "mis-libros", formato: 2, version, fecha, libreros, libros, fotos}` (NEVER the API key;
+    formato 2 adds repisas, repisa, fuera and the reference photos) and
     opens the iPhone share sheet (Guardar en Archivos, AirDrop...). Where sharing files is not
     available (computers) it downloads the file. The file is prepared when Ajustes opens,
     because iOS only opens the share sheet right after a tap.
@@ -177,10 +222,13 @@ Buscar is the home screen.
   - "Importar" checks the file is a Mis Libros backup, shows its date and counts, and asks:
     - "Agregar lo que falta": bookshelves matched by id, then by name (ignoring accents and
       case); others are created. A book is skipped if a book with the same id exists, or one
-      with the same title and author in the target bookshelf. Nothing existing is changed.
+      with the same title and author in the target bookshelf. Nothing existing is changed:
+      photos come only with bookshelves that are new to the phone.
     - "Reemplazar todo": after a confirmation, deletes all bookshelves and books and loads the
       file, in one transaction (all or nothing).
     - Then a summary, e.g. "Listo: se agregaron 120 libros y 3 libreros. 5 libros ya estaban."
+  - Old backup files (formato 1, without the new fields) still import: missing repisas, repisa
+    and fuera become null.
 - Number of books stored. App version.
 
 ## 7. AI photo reading (Anthropic API)
@@ -235,6 +283,9 @@ Buscar is the home screen.
 4. Respaldo (export/import), polish, testing on iPhone. (branch `ronda-4-respaldo`, merged)
 5. Loading the main user's library: decided (B), the owner scans the books through the app
    (this also tests it). Fixes found while scanning go in later branches.
+6. Compartments ("repisas"), reference photo per bookshelf, "Mover", books taken out of the
+   bookshelf ("Fuera del librero"), "Asignar repisa", "Siguiente repisa" in Escanear, backup
+   formato 2. Database upgraded to version 2 (branch `ronda-6-repisas`, version 0.5.0).
 
 After each round: give the branch name, what changed, and what to test on the phone.
 
@@ -256,13 +307,25 @@ After each round: give the branch name, what changed, and what to test on the ph
   databases), `sw.js` (service worker),
   `manifest.webmanifest`, `iconos/` (`icono.svg` is the source drawing; PNGs at 180, 192, 512).
 - Navigation: each screen has its own address after "#" (`#/buscar`, `#/libreros`,
-  `#/librero/<id>`, `#/librero/<id>/renombrar`, `#/librero/<id>/eliminar`, `#/librero/nuevo`,
-  `#/libro/<id>`, `#/libro/<id>/editar`, `#/libro/nuevo`, `#/escanear`, `#/ajustes`).
+  `#/librero/<id>`, `#/librero/todos`, `#/librero/fuera`, `#/librero/<id>/editar`
+  (`/renombrar` still works), `#/librero/<id>/eliminar`, `#/librero/<id>/foto?repisa=5`,
+  `#/librero/<id>/asignar`, `#/librero/nuevo`, `#/libro/<id>`, `#/libro/<id>/editar`,
+  `#/libro/<id>/mover`, `#/libro/<id>/sacar`, `#/libro/nuevo`, `#/escanear`, `#/ajustes`).
 - Dialogs: yes/no questions use the phone's built-in dialog (`confirm`). Anything that
   needs typing has its own full screen with large fields.
 - App version: the constant `VERSION` in `sw.js` is the single place. It must be increased
   in every delivery so phones download the new files. Ajustes reads it from the cache name.
   When a new version installs while the app is open, the app reloads itself (saving notes first).
-- IndexedDB database `mis-libros`, version 1, stores `libreros`, `libros` (index `libreroId`)
-  and `ajustes` (the API key is stored as `{clave: "claveIA", valor}`). Ids are random UUIDs.
-- The last bookshelf used is remembered in localStorage (`ultimoLibrero`).
+- IndexedDB database `mis-libros`, version 2, stores `libreros`, `libros` (index `libreroId`),
+  `ajustes` (the API key is stored as `{clave: "claveIA", valor}`) and `fotos` (keyPath
+  `libreroId`). Ids are random UUIDs.
+- Database upgrades (in `datos.js`, `onupgradeneeded`) run once, inside the upgrade transaction,
+  so they are all or nothing. They only add fields and never delete data. Version 1 -> 2 adds
+  the `fotos` store and sets `repisas: null` on bookshelves and `repisa: null, fuera: null` on
+  books. The code also treats a missing field as empty. An open copy of the app closes and
+  reloads itself when another copy upgrades the database (`onversionchange`).
+- Every upgrade is tested before delivery on a copy of real data: the previous version is run
+  with data, then the new version is published at the same address and the data is compared.
+- The last bookshelf and compartment used are remembered in localStorage (`ultimoLibrero`,
+  `ultimaRepisa`).
+- Colour for books out of the bookshelf: `--color-fuera` (blue) in `estilos.css`.
