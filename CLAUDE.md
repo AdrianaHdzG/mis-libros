@@ -48,11 +48,22 @@ It may later be shared with family or made public, so it must not contain anythi
 - No backend server. No accounts. No data ever leaves the phone except the API calls below.
 
 ## 4. Language
-- All UI text in Spanish (Mexican Spanish).
-- All UI strings live in ONE file (`textos.js`) as a dictionary, so other languages
-  can be added later with a language switch. No text hard-coded in the HTML/JS
-  (only exception: the app name in `index.html` `<title>` and the iOS title tag, which iOS
-  reads before JavaScript runs).
+- The UI is in two languages: Spanish (Mexican Spanish, `es`) and English (US English, `en`).
+- All UI strings live in ONE file (`textos.js`): one dictionary per language inside `TEXTOS`,
+  with exactly the same keys and the same {placeholders}. `IDIOMAS` lists each language with
+  its own name (for the switch) and its format for dates and sorting (`es-MX`, `en-US`).
+  No text hard-coded in the HTML/JS (only exception: the app name in `index.html` `<title>`
+  and the iOS title tag, which iOS reads before JavaScript runs).
+- First open: the phone's language decides (English if the phone is set to English, Spanish
+  for anything else). Ajustes has an "Idioma / Language" card at the top with two big buttons,
+  "Español" and "English" (each in its own language). The choice is saved in localStorage
+  (`idioma`), applies by reloading the app, and is not part of the backup.
+- The app name stays "Mis Libros" in both languages (the name under the home-screen icon is
+  fixed at install time).
+- English words: librero = "bookcase", repisa = "shelf"; tabs Search, Bookcases, Scan, Settings.
+- Switching the language never changes stored data: books, notes and summaries stay in the
+  language they were written in.
+- To add another language: copy the `es` block in `textos.js`, translate it, add it to `IDIOMAS`.
 
 ## 5. Data model
 
@@ -247,21 +258,26 @@ Buscar is the home screen.
 - Prompt: read every book spine visible in the photo; return ONLY JSON, a list of
   {titulo, autor, seguro: true/false, nota}. Titles in normal capitalisation, not all caps. Rules: list each physical book once; include
   books lying flat on top; if the title is unreadable but the author is readable, return
-  titulo "(título ilegible)"; if partly readable, give the best reading and seguro=false;
+  titulo "(título ilegible)" ("(unreadable title)" with the app in English, key `tituloIlegible`);
+  if partly readable, give the best reading and seguro=false;
   do not invent books from blurred edges; keep titles in the language printed on the spine.
 - Parse defensively (strip code fences, handle invalid JSON with a clear error message).
 - seguro=false -> porRevisar=true.
+- The prompts stay in Spanish; the language of the AI's notes and of the AI summary follows the
+  app language (key `idiomaParaIA` in `textos.js`: "español de México" / "inglés de Estados Unidos").
 - AI summary (`resumirConIA` in `ia.js`): separate call with title + author, same model
   (Opus 5.5), effort `low`, structured output `{conoce, resumen}`. Asks for a short summary in
-  Mexican Spanish (3 to 5 sentences, no spoilers), and conoce=false if it does not know the book
+  the app's language (3 to 5 sentences, no spoilers), and conoce=false if it does not know the book
   rather than invent one. Roughly US$0.01 to 0.02 per summary.
-- Show friendly Spanish errors for: invalid key, no credit, spend limit reached, service
+- Show friendly errors (in the app's language) for: invalid key, no credit, spend limit reached, service
   busy, refusal, unreadable answer, no internet, timeout.
 
 ## 8. Book database summary
-- Free sources, no key, code in `resumen.js`. Order: Google Books restricted to Spanish,
-  then Open Library (search, then the work's description), then Google Books in any language.
-  Found text is shown as is, even if it is in English (the AI button gives a Spanish one).
+- Free sources, no key, code in `resumen.js`. Order with the app in Spanish: Google Books
+  restricted to Spanish, then Open Library (search, then the work's description), then Google
+  Books in any language. With the app in English: Open Library, then Google Books in any
+  language. Found text is shown as is, in whatever language it is (the AI button gives one in
+  the app's language).
 - A result is accepted only if one title contains the other as whole words and, when the
   book has an author, the author's surname appears among the result's authors.
 - HTML, Markdown links and Open Library's "----" notes are removed from the text.
@@ -285,12 +301,14 @@ Buscar is the home screen.
    (this also tests it). Fixes found while scanning go in later branches.
 6. Compartments ("repisas"), reference photo per bookshelf, "Mover", books taken out of the
    bookshelf ("Fuera del librero"), "Asignar repisa", "Siguiente repisa" in Escanear, backup
-   formato 2. Database upgraded to version 2 (branch `ronda-6-repisas`, version 0.5.0).
+   formato 2. Database upgraded to version 2 (branch `ronda-6-repisas`, version 0.5.0, merged).
+7. English version and language switch in Ajustes (branch `ronda-7-idiomas`, version 0.6.0).
+   No database change.
 
 After each round: give the branch name, what changed, and what to test on the phone.
 
 ## 11. Open items (ask when we get there)
-- Adding other languages (later).
+- Languages beyond Spanish and English (only if asked).
 
 ## 12. Setup steps for the owner (remind when relevant)
 - [x] Create the public repo `mis-libros`.
@@ -327,5 +345,7 @@ After each round: give the branch name, what changed, and what to test on the ph
 - Every upgrade is tested before delivery on a copy of real data: the previous version is run
   with data, then the new version is published at the same address and the data is compared.
 - The last bookshelf and compartment used are remembered in localStorage (`ultimoLibrero`,
-  `ultimaRepisa`).
+  `ultimaRepisa`); the chosen language too (`idioma`).
+- Tests check that both languages have the same keys, and go through every screen in English
+  to make sure no Spanish text is left.
 - Colour for books out of the bookshelf: `--color-fuera` (blue) in `estilos.css`.

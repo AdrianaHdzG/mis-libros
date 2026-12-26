@@ -12,6 +12,18 @@ App web sencilla y sin conexión para catalogar una biblioteca en casa por libre
 
 Tus libros se guardan solo en tu teléfono. No hay cuentas ni servidor.
 
+La app está en español y en inglés: el idioma se cambia en **Ajustes**.
+
+## In English
+
+A simple offline web app for cataloguing the books you have at home: which bookcase and shelf each one is on, whether you have read it, your notes, and who you lent it to.
+
+1. Open https://adrianahdzg.github.io/mis-libros/ in Safari on your iPhone.
+2. Tap **Share**, then **Add to Home Screen**.
+3. Open **Mis Libros** from the home screen. It works without internet.
+
+The app opens in English if your phone is set to English. You can switch between Español and English in **Settings**. Your books are saved only on your phone: no accounts, no server.
+
 ## Para desarrollar
 
 Es HTML, CSS y JavaScript sin dependencias ni paso de compilación. Para probarla en la computadora, sirve la carpeta con cualquier servidor local, por ejemplo:

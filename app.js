@@ -6,7 +6,13 @@
  * Todos los textos visibles vienen de textos.js (aquí no se escribe texto para el usuario).
  */
 
-const T = TEXTOS.es;
+// Idioma: el que se eligió en Ajustes; si no se ha elegido, el del teléfono
+// (inglés si el teléfono está en inglés, español en cualquier otro caso).
+const idiomaGuardado = localStorage.getItem('idioma');
+const IDIOMA = TEXTOS[idiomaGuardado] ? idiomaGuardado
+  : String(navigator.language || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+const T = TEXTOS[IDIOMA];
+const FORMATO = IDIOMAS[IDIOMA].formato;   // fechas y orden alfabético ("es-MX" o "en-US")
 const pantalla = document.getElementById('pantalla');
 
 let ultimaBusqueda = '';      // se conserva al volver a Buscar
@@ -57,11 +63,11 @@ function nuevoId() {
 
 // Ordena alfabéticamente sin importar acentos ni mayúsculas ("Ágata" junto a "agua").
 function ordenarPor(lista, campo) {
-  return lista.sort((a, b) => a[campo].localeCompare(b[campo], 'es', { sensitivity: 'base', numeric: true }));
+  return lista.sort((a, b) => a[campo].localeCompare(b[campo], FORMATO, { sensitivity: 'base', numeric: true }));
 }
 
 function fechaCorta(fechaISO) {
-  return new Date(fechaISO).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(fechaISO).toLocaleDateString(FORMATO, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 // Dónde está un libro, en texto simple (sin HTML): "Estudio, repisa 5" o "Estudio, sin repisa".
@@ -863,7 +869,7 @@ async function pantallaLibro(id) {
     estadoBD = 'cargando';
     dibujarResumenes();
     try {
-      const encontrado = await buscarResumenBD(libro.titulo, libro.autor, libro.resumenBDDescartados || []);
+      const encontrado = await buscarResumenBD(libro.titulo, libro.autor, libro.resumenBDDescartados || [], IDIOMA);
       estadoBD = '';
       await guardarEnLibro(encontrado
         ? { resumenBD: encontrado.texto, resumenBDFuente: encontrado.fuente }
@@ -895,7 +901,7 @@ async function pantallaLibro(id) {
     estadoIA = 'cargando';
     dibujarResumenes();
     try {
-      const texto = await resumirConIA(clave, libro.titulo, libro.autor);
+      const texto = await resumirConIA(clave, libro.titulo, libro.autor, t('idiomaParaIA'));
       estadoIA = texto ? '' : t('iaNoConoce');
       if (texto) await guardarEnLibro({ resumenIA: texto });
     } catch (error) {
@@ -1038,8 +1044,8 @@ async function pantallaSacar(id) {
   document.getElementById('guardar-fuera').addEventListener('click', async () => {
     if (!tipo) return (document.getElementById('error').textContent = t('elegirOpcion'));
     let detalle = tipo === 'leyendo' ? '' : limpiar(campo.value);
-    // Si escribió "a Juan", se guarda "Juan" (la app ya dice "lo presté a ...").
-    if (tipo === 'prestado') detalle = detalle.replace(/^a\s+/i, '');
+    // Si escribió "a Juan" (o "to John"), se guarda solo el nombre: la app ya dice "lo presté a ...".
+    if (tipo === 'prestado') detalle = detalle.replace(/^(a|to)\s+/i, '');
     const actual = await leerUno('libros', id);
     if (actual) {
       const ahora = new Date().toISOString();
@@ -1307,7 +1313,7 @@ async function leerFoto(archivo, libreroId, repisa, clave, libreros) {
 
   try {
     const [fotoBase64, libros] = await Promise.all([reducirFoto(archivo), leerTodos('libros')]);
-    const encontrados = await leerLibrosDeFoto(clave, fotoBase64);
+    const encontrados = await leerLibrosDeFoto(clave, fotoBase64, t('tituloIlegible'), t('idiomaParaIA'));
 
     // Marcar los que ya están en la biblioteca (mismo título y autor, sin importar acentos ni mayúsculas).
     const existentes = {};
@@ -1461,6 +1467,14 @@ async function pantallaAjustes(mensajeRespaldo = '') {
   pantalla.innerHTML = `
     <h1>${t('ajustesTitulo')}</h1>
     <section class="tarjeta">
+      <h2 id="titulo-idioma">${t('idiomaTitulo')}</h2>
+      <div class="opciones-lectura" role="group" aria-labelledby="titulo-idioma">
+        ${Object.keys(IDIOMAS).map(codigo => `
+          <button type="button" class="opcion-lectura" data-idioma="${codigo}" lang="${codigo}"
+            aria-pressed="${codigo === IDIOMA}">${IDIOMAS[codigo].nombre}</button>`).join('')}
+      </div>
+    </section>
+    <section class="tarjeta">
       <h2>${t('claveTitulo')}</h2>
       <p class="ayuda">${t('claveExplicacion')}</p>
       <label for="clave">${t('claveEtiqueta')}</label>
@@ -1490,6 +1504,15 @@ async function pantallaAjustes(mensajeRespaldo = '') {
       </div>
     </section>
     <p class="version">${t('version', { version: esc(version) })}</p>`;
+
+  // Cambiar de idioma: se guarda y la app se vuelve a abrir en el idioma elegido (en Ajustes).
+  document.querySelectorAll('[data-idioma]').forEach(boton => {
+    boton.addEventListener('click', () => {
+      if (boton.dataset.idioma === IDIOMA) return;
+      localStorage.setItem('idioma', boton.dataset.idioma);
+      location.reload();
+    });
+  });
 
   const campo = document.getElementById('clave');
   const estado = document.getElementById('estado-clave');
@@ -1699,6 +1722,7 @@ async function pantallaAjustes(mensajeRespaldo = '') {
 
 function iniciar() {
   document.title = t('nombreApp');
+  document.documentElement.lang = FORMATO;
   document.querySelectorAll('[data-texto]').forEach(elemento => { elemento.textContent = t(elemento.dataset.texto); });
 
   if (!('indexedDB' in window)) {

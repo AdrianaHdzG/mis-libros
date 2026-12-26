@@ -1,6 +1,7 @@
 /*
  * resumen.js: busca de qué trata un libro en bases de datos de libros gratuitas (sin clave).
- * Orden: Google Books en español, después Open Library, después Google Books en cualquier idioma.
+ * Orden con la app en español: Google Books en español, después Open Library, después Google Books
+ * en cualquier idioma. Con la app en inglés: Open Library, después Google Books en cualquier idioma.
  * Solo acepta un resultado si el título coincide y, si hay autor, también el apellido,
  * para no mostrar el resumen de otro libro.
  * buscarResumenBD() devuelve { texto, fuente }, o null si no se encontró nada,
@@ -83,10 +84,15 @@ async function buscarEnOpenLibrary(titulo, autor, descartados) {
 }
 
 // descartados: inicios de resúmenes que el usuario marcó como "No es este libro".
-async function buscarResumenBD(titulo, autor, descartados = []) {
+// "idioma" es el de la app: en español primero se busca en Google Books solo en español;
+// en inglés no se prefiere ningún idioma (Open Library y luego Google Books).
+async function buscarResumenBD(titulo, autor, descartados = [], idioma = 'es') {
   if (!navigator.onLine) throw Object.assign(new Error('sin internet'), { codigo: 'sin_internet' });
-  const busquedas = [
+  const busquedas = idioma === 'es' ? [
     () => buscarEnGoogleBooks(titulo, autor, true, descartados),
+    () => buscarEnOpenLibrary(titulo, autor, descartados),
+    () => buscarEnGoogleBooks(titulo, autor, false, descartados)
+  ] : [
     () => buscarEnOpenLibrary(titulo, autor, descartados),
     () => buscarEnGoogleBooks(titulo, autor, false, descartados)
   ];
