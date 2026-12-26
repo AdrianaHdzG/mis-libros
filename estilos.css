@@ -18,6 +18,8 @@
   --color-aviso-fondo: #fbefd6;
   --color-peligro: #a3352a;
   --color-peligro-fondo: #fbe9e6;
+  --color-fuera: #23507a;        /* libros fuera del librero (prestados, leyendo...) */
+  --color-fuera-fondo: #e3edf7;
 
   /* Tamaños */
   --texto-base: 19px;
@@ -365,3 +367,76 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--color-acento); 
 .notas-pie .estado-guardado { flex: 1; margin: 0; font-size: var(--texto-base); font-weight: 600; }
 .estado-guardado.sin-guardar { color: var(--color-texto-suave); font-weight: 400; }
 .boton-chico { width: auto; min-width: 120px; min-height: 48px; }
+
+/* ---------- Dónde está el libro (repisas y fuera del librero) ---------- */
+
+.tarjeta-lugar {
+  margin: 8px 0 20px;
+  padding: 14px 16px 16px;
+  background: var(--color-acento-suave);
+  border: 2px solid var(--color-acento);
+  border-radius: var(--radio);
+}
+.lugar-etiqueta { margin: 0 0 2px; color: var(--color-texto-suave); font-size: var(--texto-chico); font-weight: 600; }
+.lugar-texto {
+  display: block;
+  margin: 0;
+  color: var(--color-texto);
+  font-size: var(--texto-grande);
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+a.lugar-texto { color: var(--color-acento); text-decoration: underline; text-underline-offset: 4px; }
+.lugar-ayuda { margin: 4px 0 0; color: var(--color-texto-suave); font-size: var(--texto-chico); }
+.tarjeta-lugar .botones-fila { margin-top: 14px; }
+
+.tarjeta-fuera { background: var(--color-fuera-fondo); border-color: var(--color-fuera); color: var(--color-fuera); }
+.fuera-frase { margin: 0 0 8px; font-size: var(--texto-grande); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.fuera-lugar { margin: 0; font-size: var(--texto-chico); }
+.fuera-lugar a { color: var(--color-fuera); }
+.boton-fuera { margin-top: 14px; background: var(--color-fuera); border-color: var(--color-fuera); }
+
+.insignia-fuera { color: var(--color-fuera); background: var(--color-fuera-fondo); }
+.fila-fuera .fila-titulo { color: var(--color-fuera); }
+
+.grupo-repisa { margin: 26px 0 10px; font-size: var(--texto-grande); }
+.boton-chico-ancho { min-height: 48px; }
+.oculto-del-todo { display: none; }
+label.sin-margen { margin: 0; }
+
+/* Asignar repisa: filas con casilla */
+.fila-elegir { align-items: center; margin: 0; font-weight: 400; cursor: pointer; }
+.fila-elegir .casilla { margin: 0; }
+.fila-elegir .fila-campos { gap: 2px; }
+
+/* ---------- Foto del librero en pantalla completa ---------- */
+
+body.modo-foto .pestanas { display: none; }
+.visor {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: #111;
+  color: #fff;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.visor-barra { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
+.visor-texto p { margin: 0; }
+.visor-librero { font-size: var(--texto-chico); opacity: 0.85; }
+.visor-repisa { font-size: var(--texto-grande); font-weight: 700; }
+.visor-barra .boton { flex: none; }
+.visor-area { position: relative; flex: 1; overflow: hidden; touch-action: none; }
+.visor-area img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform-origin: 0 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.visor-ayuda { margin: 0; padding: 8px 14px 12px; font-size: var(--texto-chico); opacity: 0.8; text-align: center; }

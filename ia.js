@@ -1,6 +1,7 @@
 /*
  * ia.js: todo lo que habla con la IA de Anthropic (Claude).
  * - reducirFoto(): achica la foto en el teléfono antes de enviarla (menos costo y menos espera).
+ *   app.js también la usa para guardar la foto de referencia de cada librero.
  * - comprobarClave(): revisa que la clave funcione (no cuesta nada).
  * - leerLibrosDeFoto(): envía la foto y recibe la lista de libros que se ven en ella.
  * - resumirConIA(): pide un resumen corto en español de un libro.
@@ -64,19 +65,20 @@ async function comprobarClave(clave) {
   return true;
 }
 
-// Achica la foto: lado largo de LADO_MAXIMO_FOTO como máximo, en JPEG. Devuelve el texto base64.
-async function reducirFoto(archivo) {
+// Achica la foto: lado largo de "lado" píxeles como máximo, en JPEG. Devuelve el texto base64.
+// También la usa app.js para la foto de referencia de cada librero (con lado 1600).
+async function reducirFoto(archivo, lado = LADO_MAXIMO_FOTO, calidad = 0.85) {
   const url = URL.createObjectURL(archivo);
   try {
     const imagen = new Image();
     imagen.src = url;
     await imagen.decode(); // el navegador ya gira la foto según cómo se tomó
-    const escala = Math.min(1, LADO_MAXIMO_FOTO / Math.max(imagen.naturalWidth, imagen.naturalHeight));
+    const escala = Math.min(1, lado / Math.max(imagen.naturalWidth, imagen.naturalHeight));
     const lienzo = document.createElement('canvas');
     lienzo.width = Math.round(imagen.naturalWidth * escala);
     lienzo.height = Math.round(imagen.naturalHeight * escala);
     lienzo.getContext('2d').drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
-    const datos = lienzo.toDataURL('image/jpeg', 0.85);
+    const datos = lienzo.toDataURL('image/jpeg', calidad);
     return datos.slice(datos.indexOf(',') + 1);
   } catch (error) {
     throw new ErrorIA('foto', error.message);
